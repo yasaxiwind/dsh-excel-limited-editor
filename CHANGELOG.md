@@ -24,6 +24,11 @@ All notable changes to this project are recorded here. Versions follow semver.
   cached result: common arithmetic, same-sheet/cross-sheet references, SUM,
   AVERAGE, MIN, MAX, ROUND, IF, COUNTA and DATE; selecting the cell shows the
   formula in the formula bar. Unsupported functions fall back to formula text.
+- **Continuous range selection** (drag, Shift-click, row/column headers) and a
+  **Send selection to Data Console** panel. The panel can use the first row as
+  column names, includes unsaved edits and computed formula values, and copies
+  the selection into Data Console as a dataset or worktable. The workbook is
+  never modified by a send.
 - **Save As** writes the current edits to a copy, using the Windows native
   dialog when available and an inline path field otherwise; the original stays
   unchanged.

@@ -26,7 +26,23 @@ window.__ModuleLoader__.load({
       'action.refresh': '刷新',
       'action.save': '保存',
       'action.saveAs': '另存为',
+      'action.cancel': '取消',
       'action.openDataConsole': '在数据台打开',
+      'action.sendSelection': '发送选区到数据台',
+      'selection.label': '选区',
+      'selection.none': '先拖选一块连续区域',
+      'selection.size': '{range} · {rows} 行 × {cols} 列',
+      'selection.all': '全选',
+      'send.title': '发送选区到数据台',
+      'send.header': '首行作为列名',
+      'send.mode': '多选区处理方式',
+      'send.modeSeparate': '各自成为独立数据集',
+      'send.modeAppend': '纵向追加到工作集',
+      'send.name': '数据集名称',
+      'send.send': '发送',
+      'send.noRows': '选区里没有可发送的数据行。',
+      'send.noSelection': '请先拖选一个连续区域。',
+      'status.selectionSent': '选区已发送到数据台。',
       'mode.restricted': '受限',
       'mode.unrestricted': '无限制',
       'status.modeRestrictedHint': '受限模式：公式、日期、布尔、错误和富文本只读；只改文本/数字单元格。',
@@ -82,6 +98,7 @@ window.__ModuleLoader__.load({
       'error.unknown-sheet': '工作表不存在，请刷新。',
       'error.python-missing': '找不到 Python 解释器；请设置 DSH_EXCEL_EDITOR_PYTHON。',
       'error.data-console-missing': '没有找到 dsh-data-console；安装后即可一键分析。',
+      'error.SCHEMA_MISMATCH': '选区列名/顺序与当前工作集不一致；请改用独立数据集，或让选区列保持一致。',
       'error.unknown': '操作失败。',
       'reason.formula': '公式单元格',
       'reason.merged-cell': '合并区域（非左上角）',
@@ -99,7 +116,23 @@ window.__ModuleLoader__.load({
       'action.refresh': 'Refresh',
       'action.save': 'Save',
       'action.saveAs': 'Save As',
+      'action.cancel': 'Cancel',
       'action.openDataConsole': 'Open in Data Console',
+      'action.sendSelection': 'Send selection',
+      'selection.label': 'Selection',
+      'selection.none': 'Drag over a continuous range first',
+      'selection.size': '{range} · {rows} rows × {cols} columns',
+      'selection.all': 'Select all',
+      'send.title': 'Send selection to Data Console',
+      'send.header': 'Use first row as column names',
+      'send.mode': 'Multi-selection handling',
+      'send.modeSeparate': 'Separate dataset',
+      'send.modeAppend': 'Append to worktable',
+      'send.name': 'Dataset name',
+      'send.send': 'Send',
+      'send.noRows': 'The selection has no data rows to send.',
+      'send.noSelection': 'Select a continuous range first.',
+      'status.selectionSent': 'The selection was sent to Data Console.',
       'mode.restricted': 'Restricted',
       'mode.unrestricted': 'Unlimited',
       'status.modeRestrictedHint': 'Restricted mode: formulas, dates, booleans, errors and rich text are read-only; only text/number cells change.',
@@ -155,6 +188,7 @@ window.__ModuleLoader__.load({
       'error.unknown-sheet': 'The worksheet no longer exists; refresh.',
       'error.python-missing': 'No Python interpreter found; set DSH_EXCEL_EDITOR_PYTHON.',
       'error.data-console-missing': 'dsh-data-console was not found; install it to analyze the file here.',
+      'error.SCHEMA_MISMATCH': 'The selection columns do not match the current worktable; send it as a separate dataset or keep the columns aligned.',
       'error.unknown': 'The operation failed.',
       'reason.formula': 'formula cell',
       'reason.merged-cell': 'merged range (not the top-left cell)',
@@ -314,6 +348,16 @@ window.__ModuleLoader__.load({
       cell: { border: '1px solid rgba(127,127,127,0.18)', padding: '2px 5px', minHeight: 20, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'cell', verticalAlign: 'top' },
       cellLocked: { cursor: 'not-allowed', opacity: 0.55 },
       cellSelected: { outline: '2px solid rgba(64,128,255,0.7)', outlineOffset: -2 },
+      cellInRange: { background: 'rgba(64,128,255,0.14)' },
+      headerSelected: { background: 'rgba(64,128,255,0.22)' },
+      sendPanel: {
+        padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8,
+        borderBottom: '1px solid rgba(64,128,255,0.35)', background: 'rgba(64,128,255,0.06)',
+        flex: '0 0 auto',
+      },
+      sendTitle: { fontSize: 13, fontWeight: 600 },
+      sendRow: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 },
+      sendHint: { fontSize: 11, opacity: 0.65 },
       cellDirty: { background: 'rgba(201,138,0,0.18)' },
       cellInput: { width: '100%', boxSizing: 'border-box', font: 'inherit', fontSize: 12, padding: 0, border: 0, outline: 'none', background: 'transparent', color: 'inherit' },
       footer: { padding: '5px 10px', fontSize: 11, opacity: 0.6, borderTop: '1px solid rgba(127,127,127,0.2)', flex: '0 0 auto' },
@@ -374,6 +418,9 @@ window.__ModuleLoader__.load({
       const editsRef = useRef({});
       editsRef.current = edits;
       const [selected, setSelected] = useState(null);
+      const [range, setRange] = useState(null);
+      const [dragging, setDragging] = useState(false);
+      const [sendPanel, setSendPanel] = useState(null);
       const [editing, setEditing] = useState(null);
       const [formulaValue, setFormulaValue] = useState('');
       const [error, setError] = useState(null);
@@ -407,6 +454,15 @@ window.__ModuleLoader__.load({
         return cell.text;
       }, [edits, sheet]);
 
+      const rangeBoundsOf = useCallback((selection, currentSheet) => {
+        if (!selection || !currentSheet) return null;
+        const top = Math.min(selection.anchorRow, selection.focusRow);
+        const bottom = Math.max(selection.anchorRow, selection.focusRow);
+        const left = Math.min(selection.anchorCol, selection.focusCol);
+        const right = Math.max(selection.anchorCol, selection.focusCol);
+        return { top, bottom, left, right, rows: bottom - top + 1, cols: right - left + 1 };
+      }, []);
+
       const load = useCallback(async () => {
         const current = targetRef.current;
         const owner = contentRef.current;
@@ -426,6 +482,9 @@ window.__ModuleLoader__.load({
           setAbsolutePath(result.absolutePath || '');
           setSheetIndex(result.workbook.active || 0);
           setSelected(null);
+          setRange(null);
+          setDragging(false);
+          setSendPanel(null);
           setEditing(null);
           setFormulaValue('');
           setSaveAs(null);
@@ -449,6 +508,13 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         void load();
       }, [key, revision, load]);
+
+      useEffect(() => {
+        if (!dragging) return undefined;
+        const stop = () => setDragging(false);
+        window.addEventListener('mouseup', stop);
+        return () => window.removeEventListener('mouseup', stop);
+      }, [dragging]);
 
       // Keep unsaved edits per document address while the panel switches files.
       const previousKey = useRef(null);
@@ -481,13 +547,211 @@ window.__ModuleLoader__.load({
         return found.rows[row][column] || null;
       }, [workbook]);
 
-      const selectCell = useCallback((row, column) => {
+      const selectCell = useCallback((row, column, extend = false) => {
         if (!sheet) return;
         const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
         if (!cell) return;
         setSelected({ row, column, ref: cell.ref });
+        setRange(current => {
+          if (extend && current) return { ...current, focusRow: row, focusCol: column };
+          return { anchorRow: row, anchorCol: column, focusRow: row, focusCol: column, mode: 'cells' };
+        });
         setFormulaValue(inputValueOf(cell));
       }, [inputValueOf, sheet]);
+
+      const beginRange = useCallback((row, column, extend) => {
+        if (!sheet) return;
+        const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
+        setDragging(true);
+        setRange(current => {
+          if (extend && current) return { ...current, focusRow: row, focusCol: column };
+          return { anchorRow: row, anchorCol: column, focusRow: row, focusCol: column, mode: 'cells' };
+        });
+        if (cell) {
+          setSelected({ row, column, ref: cell.ref });
+          setFormulaValue(inputValueOf(cell));
+        } else {
+          setSelected(null);
+          setFormulaValue('');
+        }
+      }, [inputValueOf, sheet]);
+
+      const extendRange = useCallback((row, column) => {
+        if (!sheet) return;
+        const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
+        setRange(current => {
+          if (!current) return { anchorRow: row, anchorCol: column, focusRow: row, focusCol: column, mode: 'cells' };
+          return { ...current, focusRow: row, focusCol: column };
+        });
+        if (cell) {
+          setSelected({ row, column, ref: cell.ref });
+          setFormulaValue(inputValueOf(cell));
+        } else {
+          setSelected(null);
+          setFormulaValue('');
+        }
+      }, [inputValueOf, sheet]);
+
+      const selectRow = useCallback((row, extend = false) => {
+        if (!sheet || row < 0 || row >= sheet.rowCount) return;
+        const anchor = extend && range ? range.anchorRow : row;
+        setRange({ anchorRow: anchor, anchorCol: 0, focusRow: row, focusCol: sheet.colCount - 1, mode: 'rows' });
+        setSelected({ row, column: 0, ref: `${columnName(0)}${row + 1}` });
+        setFormulaValue('');
+      }, [range, sheet]);
+
+      const selectColumn = useCallback((column, extend = false) => {
+        if (!sheet || column < 0 || column >= sheet.colCount) return;
+        const anchor = extend && range ? range.anchorCol : column;
+        setRange({ anchorRow: 0, anchorCol: anchor, focusRow: sheet.rowCount - 1, focusCol: column, mode: 'cols' });
+        setSelected({ row: 0, column, ref: `${columnName(column)}1` });
+        setFormulaValue('');
+      }, [range, sheet]);
+
+      const selectAll = useCallback(() => {
+        if (!sheet) return;
+        setRange({ anchorRow: 0, anchorCol: 0, focusRow: sheet.rowCount - 1, focusCol: sheet.colCount - 1, mode: 'all' });
+        setSelected(null);
+        setFormulaValue('');
+      }, [sheet]);
+
+      const rangeLabelOf = useCallback(bounds => {
+        if (!bounds) return translate('selection.none');
+        return translate('selection.size', {
+          range: `${columnName(bounds.left)}${bounds.top + 1}:${columnName(bounds.right)}${bounds.bottom + 1}`,
+          rows: bounds.rows,
+          cols: bounds.cols,
+        });
+      }, []);
+
+      const buildSelection = useCallback(headerRow => {
+        const bounds = rangeBoundsOf(range, sheet);
+        if (!bounds || !sheet) return null;
+        const cellText = (row, column) => {
+          const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
+          if (!cell) return '';
+          const edit = edits[cellKey(sheet.name, cell.ref)];
+          return edit ? edit.text : (cell.text ?? '');
+        };
+        const cellValue = (row, column) => {
+          const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
+          if (!cell) return null;
+          const edit = edits[cellKey(sheet.name, cell.ref)];
+          const text = edit ? edit.text : (cell.text ?? '');
+          if (text === '') return null;
+          if (cell.type === 'number' || cell.type === 'date') {
+            const number = Number(text);
+            return cell.type === 'number' && Number.isFinite(number) ? number : text;
+          }
+          if (cell.type === 'boolean') return /^(true|1)$/iu.test(text);
+          if (cell.type === 'formula') {
+            const number = Number(text);
+            return Number.isFinite(number) ? number : text;
+          }
+          return text;
+        };
+        const used = new Set();
+        const columns = [];
+        for (let column = bounds.left; column <= bounds.right; column += 1) {
+          let name = headerRow ? cellText(bounds.top, column).trim() : '';
+          if (name === '') name = `列${column - bounds.left + 1}`;
+          name = name.slice(0, 200);
+          let unique = name;
+          let suffix = 2;
+          while (used.has(unique)) {
+            unique = `${name}_${suffix}`;
+            suffix += 1;
+          }
+          used.add(unique);
+          columns.push(unique);
+        }
+        const rows = [];
+        const first = bounds.top + (headerRow ? 1 : 0);
+        for (let row = first; row <= bounds.bottom; row += 1) {
+          const values = [];
+          for (let column = bounds.left; column <= bounds.right; column += 1) values.push(cellValue(row, column));
+          rows.push(values);
+        }
+        return { columns, rows, bounds };
+      }, [edits, range, rangeBoundsOf, sheet]);
+
+      const openSendPanel = useCallback(async () => {
+        if (!sheet || !range) {
+          setNotice(translate('send.noSelection'));
+          return;
+        }
+        const bounds = rangeBoundsOf(range, sheet);
+        const current = targetRef.current;
+        const fileName = current ? current.path.split(/[\\/]/u).pop() : 'selection';
+        const label = rangeLabelOf(bounds);
+        setSendPanel({
+          loading: true,
+          sending: false,
+          error: null,
+          header: bounds.rows > 1,
+          mode: 'separate',
+          name: `${fileName} · ${sheet.name} · ${label}`.slice(0, 120),
+        });
+        try {
+          const response = await fetch('/api/data-console/settings', { credentials: 'same-origin' });
+          if (!response.ok) return;
+          const body = await response.json();
+          const mode = body?.settings?.multiSelectionMode === 'append' ? 'append' : 'separate';
+          setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, mode, loading: false }));
+        } catch {
+          // Data Console absent: keep the safe default and let Send report it.
+        } finally {
+          setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, loading: false }));
+        }
+      }, [range, rangeBoundsOf, rangeLabelOf, sheet]);
+
+      const sendSelection = useCallback(async () => {
+        if (!sendPanel || sendPanel.loading || sendPanel.sending || !sheet) return;
+        const data = buildSelection(sendPanel.header);
+        if (data === null) return;
+        if (data.rows.length === 0) {
+          setSendPanel(currentPanel => (currentPanel === null ? currentPanel : {
+            ...currentPanel, error: { code: 'no-rows', message: translate('send.noRows') },
+          }));
+          return;
+        }
+        const current = targetRef.current;
+        const label = rangeLabelOf(data.bounds);
+        setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, sending: true, error: null }));
+        try {
+          const response = await fetch('/api/data-console/selection', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: current ? current.sessionId : null,
+              name: sendPanel.name,
+              mode: sendPanel.mode,
+              source: {
+                path: absolutePath || (current ? current.path : ''),
+                sheet: sheet.name,
+                range: label,
+                modified: dirtyCount > 0,
+              },
+              columns: data.columns,
+              rows: data.rows,
+            }),
+          });
+          let body = null;
+          try { body = await response.json(); } catch { body = null; }
+          if (!response.ok || !body || body.ok === false) {
+            const code = body?.error?.code ?? (response.status === 404 ? 'data-console-missing' : 'selection-failed');
+            throw Object.assign(new Error(body?.error?.message ?? `HTTP ${response.status}`), { code });
+          }
+          window.dispatchEvent(new CustomEvent(DATA_CONSOLE_EVENT, {
+            detail: { sessionId: current ? current.sessionId : null, datasetId: body.dataset?.id ?? null, path: body.dataset?.path },
+          }));
+          setNotice(translate('status.selectionSent'));
+          setSendPanel(null);
+        } catch (failure) {
+          setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, sending: false, error: failure }));
+        }
+      }, [absolutePath, buildSelection, dirtyCount, rangeLabelOf, sendPanel, sheet]);
 
       const validateValue = useCallback((cell, value) => {
         const kind = kindOf(cell);
@@ -753,6 +1017,7 @@ window.__ModuleLoader__.load({
         }
         if (event.key === 'Escape') {
           setSelected(null);
+          setRange(null);
           return;
         }
         const rowDelta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
@@ -761,8 +1026,11 @@ window.__ModuleLoader__.load({
         event.preventDefault();
         const row = Math.max(0, Math.min(sheet.rowCount - 1, selected.row + rowDelta));
         const column = Math.max(0, Math.min(sheet.colCount - 1, selected.column + colDelta));
-        if (sheet.rows[row] && sheet.rows[row][column]) selectCell(row, column);
-      }, [beginEdit, editing, selectCell, selected, sheet]);
+        if (sheet.rows[row] && sheet.rows[row][column]) {
+          if (event.shiftKey) extendRange(row, column);
+          else selectCell(row, column);
+        }
+      }, [beginEdit, editing, extendRange, selectCell, selected, sheet]);
 
       const diffNodes = (lastDiff || []).map(item => h('div', { key: `${item.sheet}:${item.ref}`, style: styles.diffRow },
         h('div', { style: styles.diffLabel }, `${item.sheet} · ${item.ref}`),
@@ -771,10 +1039,21 @@ window.__ModuleLoader__.load({
 
       const columnHeaders = [];
       const gridRows = [];
+      const activeBounds = rangeBoundsOf(range, sheet);
       if (sheet) {
-        columnHeaders.push(h('th', { key: 'corner', style: styles.corner }, ''));
+        columnHeaders.push(h('th', {
+          key: 'corner',
+          style: styles.corner,
+          title: translate('selection.all'),
+          onMouseDown: event => { event.preventDefault(); selectAll(); },
+        }, ''));
         for (let column = 0; column < sheet.colCount; column += 1) {
-          columnHeaders.push(h('th', { key: `c${column}`, style: { ...styles.column, width: sheet.widths[column] ? Math.min(260, Math.max(64, sheet.widths[column] * 7 + 20)) : 110 } }, columnName(column)));
+          const active = activeBounds && column >= activeBounds.left && column <= activeBounds.right;
+          columnHeaders.push(h('th', {
+            key: `c${column}`,
+            style: active ? { ...styles.column, ...styles.headerSelected, width: sheet.widths[column] ? Math.min(260, Math.max(64, sheet.widths[column] * 7 + 20)) : 110 } : { ...styles.column, width: sheet.widths[column] ? Math.min(260, Math.max(64, sheet.widths[column] * 7 + 20)) : 110 },
+            onMouseDown: event => { event.preventDefault(); selectColumn(column, event.shiftKey); },
+          }, columnName(column)));
         }
         const mergeMap = new Map();
         for (const merge of sheet.merges || []) mergeMap.set(`${merge.top}:${merge.left}`, merge);
@@ -787,7 +1066,12 @@ window.__ModuleLoader__.load({
           }
         }
         for (let row = 0; row < sheet.rowCount; row += 1) {
-          const cells = [h('th', { key: `r${row}`, style: styles.rowNumber }, String(row + 1))];
+          const rowActive = activeBounds && row >= activeBounds.top && row <= activeBounds.bottom;
+          const cells = [h('th', {
+            key: `r${row}`,
+            style: rowActive ? { ...styles.rowNumber, ...styles.headerSelected } : styles.rowNumber,
+            onMouseDown: event => { event.preventDefault(); selectRow(row, event.shiftKey); },
+          }, String(row + 1))];
           for (let column = 0; column < sheet.colCount; column += 1) {
             if (covered.has(`${row}:${column}`)) continue;
             const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
@@ -807,6 +1091,10 @@ window.__ModuleLoader__.load({
               if (cell.style.align) cellStyle.textAlign = cell.style.align;
             }
             if (edit) cellStyle.background = 'rgba(201,138,0,0.18)';
+            if (activeBounds && row >= activeBounds.top && row <= activeBounds.bottom
+              && column >= activeBounds.left && column <= activeBounds.right) {
+              Object.assign(cellStyle, styles.cellInRange);
+            }
             if (selectedHere) Object.assign(cellStyle, styles.cellSelected);
             const title = cell && !canEdit(cell) ? reasonText(cell.reason) : '';
             cells.push(h('td', {
@@ -814,7 +1102,12 @@ window.__ModuleLoader__.load({
               colSpan,
               style: cellStyle,
               title,
-              onClick: () => { if (cell) selectCell(row, column); },
+              onMouseDown: event => {
+                if (event.target && event.target.tagName === 'INPUT') return;
+                event.preventDefault();
+                beginRange(row, column, event.shiftKey);
+              },
+              onMouseEnter: () => { if (dragging) extendRange(row, column); },
               onDoubleClick: () => { if (cell) beginEdit(row, column); },
               children: editingHere
                 ? h('input', {
@@ -844,7 +1137,8 @@ window.__ModuleLoader__.load({
             h('div', { style: styles.path, title: target ? target.path : '' }, target ? target.path : translate('error.address')),
             h('div', { style: styles.state },
               outside ? `${translate('status.outsideWorkspace')} · ` : '',
-              busy ? translate('status.reading') : (dirtyCount > 0 ? translate('status.unsaved', { count: dirtyCount }) : translate('status.noChanges')))),
+              busy ? translate('status.reading') : (dirtyCount > 0 ? translate('status.unsaved', { count: dirtyCount }) : translate('status.noChanges')),
+              range ? ` · ${rangeLabelOf(activeBounds)}` : '')),
           h('div', { style: styles.actions },
             h('div', { style: styles.segmented },
               h('button', {
@@ -859,10 +1153,43 @@ window.__ModuleLoader__.load({
               }, translate('mode.unrestricted'))),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void load(); } }, translate('action.refresh')),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void chooseSaveAs(); } }, translate('action.saveAs')),
+            h('button', { type: 'button', style: styles.button, disabled: busy || !range, onClick: () => { void openSendPanel(); } }, translate('action.sendSelection')),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void openInDataConsole(); } }, translate('action.openDataConsole')),
             h('button', { type: 'button', style: styles.primary, disabled: busy || dirtyCount === 0, onClick: () => { void save(); } }, translate('action.save')))),
         error ? h('div', { style: styles.error }, localizedError(error)) : null,
         notice ? h('div', { style: styles.notice }, notice) : null,
+        sendPanel ? h('div', { style: styles.sendPanel },
+          h('div', { style: styles.sendTitle }, translate('send.title')),
+          h('div', { style: styles.sendHint }, rangeLabelOf(activeBounds)),
+          h('label', { style: styles.sendRow },
+            h('input', {
+              type: 'checkbox',
+              checked: sendPanel.header,
+              disabled: sendPanel.loading || sendPanel.sending,
+              onChange: event => setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, header: event.target.checked })),
+            }),
+            translate('send.header')),
+          h('label', { style: styles.sendRow }, translate('send.mode'),
+            h('select', {
+              style: styles.saveAsInput,
+              value: sendPanel.mode,
+              disabled: sendPanel.loading || sendPanel.sending,
+              onChange: event => setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, mode: event.target.value })),
+            },
+            h('option', { value: 'separate' }, translate('send.modeSeparate')),
+            h('option', { value: 'append' }, translate('send.modeAppend')))),
+          h('label', { style: styles.sendRow }, translate('send.name'),
+            h('input', {
+              type: 'text',
+              style: styles.saveAsInput,
+              value: sendPanel.name,
+              disabled: sendPanel.loading || sendPanel.sending,
+              onChange: event => setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, name: event.target.value })),
+            })),
+          sendPanel.error ? h('div', { style: styles.saveAsError }, localizedError(sendPanel.error)) : null,
+          h('div', { style: styles.actions },
+            h('button', { type: 'button', style: styles.button, disabled: sendPanel.sending, onClick: () => setSendPanel(null) }, translate('action.cancel')),
+            h('button', { type: 'button', style: styles.primary, disabled: sendPanel.loading || sendPanel.sending, onClick: () => { void sendSelection(); } }, translate('send.send')))) : null,
         saveAs ? h('div', { style: styles.saveAs },
           h('div', { style: styles.saveAsHint }, translate('saveAs.hint')),
           h('div', { style: styles.saveAsRow },
@@ -903,7 +1230,9 @@ window.__ModuleLoader__.load({
             onClick: () => {
               setSheetIndex(index);
               setSelected(null);
+              setRange(null);
               setEditing(null);
+              setSendPanel(null);
               setFormulaValue('');
             },
           }, item.name))) : null,

@@ -47,6 +47,12 @@ someone else produced.
   change merged ranges; shared/array formulas and protected worksheets stay
   read-only. A formula edit removes the stale cached value and sets
   `fullCalcOnLoad` so Excel recalculates the next time it opens the workbook.
+- **Send a selection**: drag a continuous range (or click a row/column header)
+  and click **发送选区到数据台**. The send panel can use the first row as column
+  names, includes unsaved edits, and sends computed formula values. The
+  selection becomes a Data Console dataset, or is appended to a worktable when
+  the Data Console setting `multiSelectionMode` is `append`. Sending only
+  copies: the workbook is never modified.
 - **Open in Data Console**: after saving, the workbook is opened through
   `dsh-data-console`'s authenticated `/api/data-console/open` route, and a
   `dsh-data-console:open` window event opens the panel and selects the dataset.
@@ -101,7 +107,11 @@ change needs a window refresh.
 4. If the workbook has formulas/dates/booleans/errors/rich text, click
    **无限制 / Unlimited** to unlock those cells; switch back to **受限 /
    Restricted** for the default safe mode.
-5. Click **在数据台打开** to hand the saved file to Data Console. If
+5. Drag a continuous range (for example `B2:D101`) or click a row/column
+   header, then click **发送选区到数据台**. Choose first-row headers and
+   separate/append mode in the panel. Sending copies values and leaves the
+   workbook unchanged.
+6. Click **在数据台打开** to hand the saved file to Data Console. If
    `dsh-data-console` is not installed, the panel says so instead of failing
    silently.
 
@@ -125,6 +135,10 @@ change needs a window refresh.
 - Formula display is a small evaluator, not an Excel calculation engine:
   `SUMIF`, `VLOOKUP`, `INDEX/MATCH`, `LEFT`, `FIND`, `IFERROR` and other
   functions without cached values fall back to showing the formula text.
+- First version sends one continuous rectangular range; Ctrl multi-range
+  selections are a later version.
+- Data Console append requires identical column names/order; mismatches are
+  reported rather than silently merged.
 - Save As writes a copy; it does not switch the editor to the new file.
 
 ## Tests
@@ -145,6 +159,8 @@ save changes only the target cells and the target worksheet part.
 - 只改已存在的文本/数字单元格；工作表、公式、样式、合并、图表、透视表等结构一律不动；
 - 默认「受限」：公式、日期、布尔、错误值、富文本、合并区域非左上角一律只读；
 - 点击「无限制」可编辑普通公式、日期、布尔、错误值和富文本；仍不能增删行列/工作表、改样式或改合并区域，共享/数组公式和保护表仍只读；
+- 支持连续区域拖选、行/列头选择，并把选区发送到数据台；可把首行作为列名、带上未保存修改；
+- 数据台设置页可把多个选区设为独立数据集（默认）或自动纵向追加到工作集；发送只复制，不改原工作簿；
 - 保存带内容哈希版本守卫、原子写回和修改前后 diff；
 - 另存为可把当前修改写到新副本，原文件保持不变；Windows 上使用原生保存对话框，不可用时回退到路径输入；
 - 工作簿含公式时显示重算提示：数据台读取缓存值，修改输入后请先在 Excel 中重算；

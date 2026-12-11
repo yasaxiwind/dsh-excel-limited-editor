@@ -19,6 +19,13 @@
 - 编辑公式时移除旧缓存值，并在 `xl/workbook.xml` 的 `calcPr` 上设置 `fullCalcOnLoad="1"`，让 Excel 下次打开时重算；数据台仍读取缓存值，因此保留重算提示。
 - 显示层有一个只读公式求值器：有缓存值时显示缓存值；没有缓存值时计算常见算术、同表/跨表引用、SUM/AVERAGE/MIN/MAX/ROUND/IF/COUNTA/DATE；不支持函数回退显示公式文本。选中公式单元格时，公式栏显示公式原文（`editText`），网格显示计算值。
 
+## 选区发送
+
+- 第一版只支持一个连续矩形区域（拖拽、Shift 点选、行/列头选择）；Ctrl 多段留到后续。
+- 发送面板可选“首行作为列名”，发送当前网格显示值（含未保存修改和公式计算值），不会修改原文件。
+- 调数据台 `POST /api/data-console/selection`，把快照注册为数据集；数据台的 `multiSelectionMode` 设置决定独立数据集或纵向追加工作集。
+- 追加要求列名/顺序完全一致，否则 409 `SCHEMA_MISMATCH`，不做静默合并。
+
 ## 写
 
 - 只重写发生修改的 worksheet XML；zip 中其他条目逐字节复制；

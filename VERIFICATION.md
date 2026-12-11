@@ -11,6 +11,7 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
 | Package verification | `node scripts/verify-package.mjs` | ok — 15 packed files, version 0.1.0 |
 | Tarball contents | `npm pack --dry-run --json` | matches the allowlist; no tests, caches or tarballs |
 | Secret/local-path scan | `scripts/verify-package.mjs` patterns | no matches |
+| Data Console route smoke | `node test/routes-smoke.mjs` | 14 assertions passed (selection import/append/mismatch) |
 
 ## Manual, in the real Web GUI
 
@@ -34,6 +35,14 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
   showed `5448.4192` without a reload.
 - Unlimited mode showed one blue mode banner, not the previous duplicate
   notice + banner.
+- Range selection worked by dragging `A2:D5` (label `A2:D5 · 4 行 × 4 列`) and
+  by clicking a column header (`B1:B8 · 8 行 × 1 列`).
+- The send panel read the Data Console `multiSelectionMode` default and sent
+  `A2:D5` with first-row headers as a dataset; a second append send produced a
+  worktable with 6 rows and 2 sources. A deliberately mismatched selection
+  showed `SCHEMA_MISMATCH` and did not merge.
+- Data Console showed the imported dataset card with `Excel 选区`, and the
+  worktable with its source count.
 - The formula warning banner was visible under the toolbar for the demo
   workbook; the Data Console handoff notice repeated the cached-value warning.
 - Save As fallback: with the native-dialog route forced to
