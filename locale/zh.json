@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "XLSX 受限编辑器",
+    "description": "在右侧边栏直接修改 .xlsx 单元格的值；工作表、公式、样式、合并区域等结构一律不改。保存带版本守卫，并可直接交给 dsh-data-console 分析。",
+    "detail": "docs/DETAIL.md"
+  }
+}

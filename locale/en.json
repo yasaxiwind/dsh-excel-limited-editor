@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "XLSX restricted editor",
+    "description": "Edit cell values of an .xlsx in the right Sidebar; sheets, formulas, styles, merges and other parts stay untouched. Save with a version guard and open the result in dsh-data-console.",
+    "detail": "docs/DETAIL.md"
+  }
+}

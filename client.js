@@ -1,0 +1,727 @@
+/**
+ * dsh-excel-limited-editor — browser half.
+ *
+ * Registers a document renderer for `.xlsx` in the right Sidebar's preview tab.
+ * The body reads cells through the Host's surgical xlsx sidecar, edits existing
+ * text/number cells, saves with a version guard, and hands the saved workbook
+ * to dsh-data-console through its authenticated open route and a window event.
+ */
+window.__ModuleLoader__.load({
+  id: 'dsh-excel-limited-editor',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const { useCallback, useEffect, useMemo, useRef, useState } = React;
+
+    const RENDERER_ID = 'dsh-excel-limited-editor';
+    const NS = 'excelLimitedEditor';
+    const API = '/excel-edit/api';
+    const FILE_PREFIX = 'dsh-resource://file/';
+    const DATA_CONSOLE_OPEN = '/api/data-console/open';
+    const DATA_CONSOLE_EVENT = 'dsh-data-console:open';
+
+    const ZH = {
+      'renderer.title': 'XLSX 受限编辑',
+      'action.refresh': '刷新',
+      'action.save': '保存',
+      'action.openDataConsole': '在数据台打开',
+      'status.unsaved': '未保存 {count} 处',
+      'status.noChanges': '无改动',
+      'status.reading': '读取中…',
+      'status.saved': '已保存 {count} 处修改',
+      'status.restored': '已恢复 {count} 处未保存修改',
+      'status.outsideWorkspace': '工作区外',
+      'status.dataConsoleOpened': '已在数据台打开；可继续做画像、SQL、图表或导出。',
+      'status.saveFirst': '请先保存，再在数据台打开。',
+      'status.formulaWarning': '工作簿含公式；数据台读取的是上次保存的缓存值，公式依赖本次修改时请先在 Excel 中重算。',
+      'footer.stats': '可编辑 {editable} / 共 {cells} 个单元格 · 只改值，不改工作表、公式、样式和合并区域',
+      'diff.title': '本次保存的改动',
+      'label.cell': '{ref}',
+      'empty.text': '（空）',
+      'error.address': '无法解析这个文件的地址',
+      'error.http': '请求失败（HTTP {status}）',
+      'error.conflict': '文件已在磁盘上变化，请先刷新。',
+      'error.conflictHint': '（点击「刷新」载入磁盘上的版本）',
+      'error.save-busy': '这个文件正在保存，请稍候。',
+      'error.formula': '公式单元格是只读的；请先复制成值再修改。',
+      'error.merged-cell': '合并区域只有左上角单元格可编辑。',
+      'error.rich-text': '富文本单元格是只读的。',
+      'error.date-cell': '日期单元格是只读的；请先在 Excel 中改成文本或数字。',
+      'error.unsupported-type': '这个单元格的类型暂不支持编辑。',
+      'error.empty-cell': '空单元格不在此编辑器的范围内；请先在 Excel 中填入。',
+      'error.invalid-number': '这个单元格是数字类型，请输入有效数字。',
+      'error.control-character': '文字里不能包含控制字符。',
+      'error.outside-view': '这个单元格超出了当前显示范围。',
+      'error.too-large': '工作簿太大，超出了这个编辑器支持的范围。',
+      'error.too-many-cells': '工作簿可见单元格太多，超出了这个编辑器支持的范围。',
+      'error.not-xlsx': '这个文件不是可读取的 .xlsx。',
+      'error.file-locked': '文件正被 Excel/WPS 占用，请关闭后重试。',
+      'error.write-denied': '无法写入这个文件（目录权限或文件被占用）。',
+      'error.target-exists': '目标文件已存在。',
+      'error.same-path': '目标路径不能与原文件相同。',
+      'error.target-missing': '目标目录不存在。',
+      'error.unknown-sheet': '工作表不存在，请刷新。',
+      'error.python-missing': '找不到 Python 解释器；请设置 DSH_EXCEL_EDITOR_PYTHON。',
+      'error.data-console-missing': '没有找到 dsh-data-console；安装后即可一键分析。',
+      'error.unknown': '操作失败。',
+      'reason.formula': '公式单元格',
+      'reason.merged-cell': '合并区域（非左上角）',
+      'reason.rich-text': '富文本',
+      'reason.date-cell': '日期单元格',
+      'reason.unsupported-type': '暂不支持的类型',
+      'reason.empty-cell': '空单元格',
+      'saveAs.suffix': '副本',
+    };
+
+    const EN = {
+      'renderer.title': 'XLSX restricted editor',
+      'action.refresh': 'Refresh',
+      'action.save': 'Save',
+      'action.openDataConsole': 'Open in Data Console',
+      'status.unsaved': '{count} unsaved',
+      'status.noChanges': 'No changes',
+      'status.reading': 'Reading…',
+      'status.saved': 'Saved {count} change(s)',
+      'status.restored': 'Restored {count} unsaved change(s)',
+      'status.outsideWorkspace': 'Outside workspace',
+      'status.dataConsoleOpened': 'Opened in Data Console; profile, query, chart or export it there.',
+      'status.saveFirst': 'Save the workbook before opening it in Data Console.',
+      'status.formulaWarning': 'This workbook has formulas. Data Console reads the cached results from the last save; recalculate in Excel first if a formula depends on your edits.',
+      'footer.stats': 'Editable {editable} / {cells} cells · values only; sheets, formulas, styles and merges stay untouched',
+      'diff.title': 'Saved changes',
+      'label.cell': '{ref}',
+      'empty.text': '(empty)',
+      'error.address': 'Cannot parse this file address',
+      'error.http': 'Request failed (HTTP {status})',
+      'error.conflict': 'The file changed on disk; refresh before saving.',
+      'error.conflictHint': '(click Refresh to load the version on disk)',
+      'error.save-busy': 'Another save is running for this file; try again shortly.',
+      'error.formula': 'Formula cells are read-only; copy the value first.',
+      'error.merged-cell': 'Only the top-left cell of a merged range is editable.',
+      'error.rich-text': 'Rich-text cells are read-only.',
+      'error.date-cell': 'Date cells are read-only; convert them to text or a number in Excel first.',
+      'error.unsupported-type': 'This cell type is not editable yet.',
+      'error.empty-cell': 'Empty cells are outside this editor; fill them in Excel first.',
+      'error.invalid-number': 'This cell is numeric; enter a valid number.',
+      'error.control-character': 'Text cannot contain control characters.',
+      'error.outside-view': 'This cell is outside the rows/columns shown here.',
+      'error.too-large': 'The workbook is larger than this editor supports.',
+      'error.too-many-cells': 'The workbook has too many visible cells for this editor.',
+      'error.not-xlsx': 'This file is not a readable .xlsx workbook.',
+      'error.file-locked': 'Excel/WPS is holding the file open; close it and retry.',
+      'error.write-denied': 'The file could not be written (permissions or lock).',
+      'error.target-exists': 'The target file already exists.',
+      'error.same-path': 'The target must differ from the source file.',
+      'error.target-missing': 'The target directory does not exist.',
+      'error.unknown-sheet': 'The worksheet no longer exists; refresh.',
+      'error.python-missing': 'No Python interpreter found; set DSH_EXCEL_EDITOR_PYTHON.',
+      'error.data-console-missing': 'dsh-data-console was not found; install it to analyze the file here.',
+      'error.unknown': 'The operation failed.',
+      'reason.formula': 'formula cell',
+      'reason.merged-cell': 'merged range (not the top-left cell)',
+      'reason.rich-text': 'rich text',
+      'reason.date-cell': 'date cell',
+      'reason.unsupported-type': 'unsupported type',
+      'reason.empty-cell': 'empty cell',
+      'saveAs.suffix': 'copy',
+    };
+
+    let locale = null;
+
+    /** Unsaved edits per document address, kept while the panel switches files. */
+    const unsavedByKey = new Map();
+
+    function useLocaleRevision() {
+      const [revision, setRevision] = useState(0);
+      useEffect(() => {
+        if (!locale) return undefined;
+        return locale.subscribe(() => setRevision(value => value + 1));
+      }, []);
+      return revision;
+    }
+
+    function translate(key, params) {
+      return locale ? locale.t(key, params) : key;
+    }
+
+    /** Read a `dsh-resource://file/session/<id>/<path>` address into its two parts. */
+    function parseAddress(address) {
+      if (typeof address !== 'string' || !address.startsWith(FILE_PREFIX)) return null;
+      const rest = address.slice(FILE_PREFIX.length);
+      const scopeEnd = rest.indexOf('/');
+      if (scopeEnd < 0 || rest.slice(0, scopeEnd) !== 'session') return null;
+      const tail = rest.slice(scopeEnd + 1);
+      const idEnd = tail.indexOf('/');
+      if (idEnd <= 0) return null;
+      try {
+        const sessionId = decodeURIComponent(tail.slice(0, idEnd));
+        const filePath = tail.slice(idEnd + 1).split('/').map(decodeURIComponent).join('/');
+        if (sessionId === '' || filePath === '') return null;
+        return { sessionId, path: filePath };
+      } catch {
+        return null;
+      }
+    }
+
+    async function callApi(action, payload) {
+      const response = await fetch(`${API}/${action}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        credentials: 'same-origin',
+      });
+      let data = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+      if (!response.ok || data === null || data.ok !== true) {
+        const error = (data && data.error) || {};
+        const failure = new Error(error.message || translate('error.http', { status: response.status }));
+        failure.code = error.code || `http-${response.status}`;
+        failure.status = response.status;
+        throw failure;
+      }
+      return data;
+    }
+
+    function isAbsolutePath(value) {
+      return /^[A-Za-z]:[\\/]/u.test(value) || value.startsWith('/');
+    }
+
+    function cellKey(sheet, ref) {
+      return `${sheet}\u0000${ref}`;
+    }
+
+    function columnName(index) {
+      let value = index + 1;
+      let letters = '';
+      while (value > 0) {
+        const remainder = (value - 1) % 26;
+        letters = String.fromCharCode(65 + remainder) + letters;
+        value = Math.floor((value - 1) / 26);
+      }
+      return letters;
+    }
+
+    function reasonText(reason) {
+      if (typeof reason !== 'string' || reason === '') return '';
+      const key = `reason.${reason}`;
+      const text = translate(key);
+      return text === key ? reason : text;
+    }
+
+    function localizedError(failure) {
+      if (!failure) return '';
+      const key = `error.${failure.code}`;
+      const text = translate(key);
+      return text === key ? failure.message : text;
+    }
+
+    const styles = {
+      root: {
+        display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0,
+        fontSize: 13, color: 'inherit', position: 'relative',
+      },
+      toolbar: {
+        display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px',
+        borderBottom: '1px solid rgba(127,127,127,0.25)', flex: '0 0 auto', flexWrap: 'wrap',
+      },
+      meta: { display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, flex: '1 1 auto' },
+      path: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      state: { fontSize: 11, opacity: 0.65 },
+      actions: { display: 'flex', gap: 6, flex: '0 0 auto', flexWrap: 'wrap' },
+      button: {
+        background: 'transparent', color: 'inherit', border: '1px solid rgba(127,127,127,0.35)',
+        borderRadius: 6, padding: '3px 10px', fontSize: 12, cursor: 'pointer',
+      },
+      primary: {
+        background: 'transparent', color: 'inherit', border: '1px solid currentColor',
+        borderRadius: 6, padding: '3px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+      },
+      error: { padding: '6px 10px', fontSize: 12, color: 'var(--dsw-alias-label-error, #c0392b)', background: 'rgba(192,57,43,0.08)', flex: '0 0 auto' },
+      notice: { padding: '6px 10px', fontSize: 12, background: 'rgba(127,127,127,0.12)', flex: '0 0 auto' },
+      tabs: { display: 'flex', gap: 4, padding: '4px 8px', overflowX: 'auto', borderBottom: '1px solid rgba(127,127,127,0.2)', flex: '0 0 auto' },
+      tab: { background: 'transparent', color: 'inherit', border: '1px solid transparent', borderRadius: 5, padding: '2px 9px', fontSize: 12, cursor: 'pointer', opacity: 0.7, whiteSpace: 'nowrap' },
+      tabActive: { background: 'rgba(127,127,127,0.18)', border: '1px solid rgba(127,127,127,0.3)', color: 'inherit', borderRadius: 5, padding: '2px 9px', fontSize: 12, cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap' },
+      formula: { display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', borderBottom: '1px solid rgba(127,127,127,0.2)', flex: '0 0 auto' },
+      formulaRef: { fontSize: 12, fontWeight: 600, minWidth: 52, opacity: 0.8 },
+      formulaInput: { flex: '1 1 auto', font: 'inherit', fontSize: 12, padding: '3px 6px', border: '1px solid rgba(127,127,127,0.3)', borderRadius: 4, background: 'transparent', color: 'inherit' },
+      grid: { flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: 8 },
+      table: { borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, tableLayout: 'fixed' },
+      corner: { position: 'sticky', top: 0, left: 0, zIndex: 3, background: 'rgba(127,127,127,0.14)', border: '1px solid rgba(127,127,127,0.22)', padding: '2px 6px', minWidth: 34 },
+      column: { position: 'sticky', top: 0, zIndex: 2, background: 'rgba(127,127,127,0.14)', border: '1px solid rgba(127,127,127,0.22)', padding: '2px 6px', fontWeight: 600, textAlign: 'center' },
+      rowNumber: { position: 'sticky', left: 0, zIndex: 1, background: 'rgba(127,127,127,0.12)', border: '1px solid rgba(127,127,127,0.22)', padding: '2px 6px', textAlign: 'right', opacity: 0.75, minWidth: 34 },
+      cell: { border: '1px solid rgba(127,127,127,0.18)', padding: '2px 5px', minHeight: 20, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'cell', verticalAlign: 'top' },
+      cellLocked: { cursor: 'not-allowed', opacity: 0.55 },
+      cellSelected: { outline: '2px solid rgba(64,128,255,0.7)', outlineOffset: -2 },
+      cellDirty: { background: 'rgba(201,138,0,0.18)' },
+      cellInput: { width: '100%', boxSizing: 'border-box', font: 'inherit', fontSize: 12, padding: 0, border: 0, outline: 'none', background: 'transparent', color: 'inherit' },
+      footer: { padding: '5px 10px', fontSize: 11, opacity: 0.6, borderTop: '1px solid rgba(127,127,127,0.2)', flex: '0 0 auto' },
+      diff: { padding: '6px 10px', borderTop: '1px solid rgba(127,127,127,0.2)', flex: '0 0 auto', maxHeight: 150, overflow: 'auto' },
+      diffTitle: { fontSize: 11, opacity: 0.6, marginBottom: 4 },
+      diffRow: { fontSize: 12, marginBottom: 4 },
+      diffLabel: { fontSize: 11, opacity: 0.55 },
+      diffBefore: { color: 'var(--dsw-alias-label-error, #c0392b)', textDecoration: 'line-through' },
+      diffAfter: { color: '#1e8449' },
+      loading: { padding: 14, opacity: 0.7 },
+    };
+
+    function EditorBody(props) {
+      useLocaleRevision();
+      const content = props && props.content;
+      const target = useMemo(() => parseAddress(props && props.resourceAddress), [props && props.resourceAddress]);
+      const outside = target !== null && isAbsolutePath(target.path);
+      const revision = content && content.kind === 'renderer' ? content.revision : 0;
+      const key = target ? `${target.sessionId}\u0000${target.path}` : '';
+
+      const [workbook, setWorkbook] = useState(null);
+      const [version, setVersion] = useState('');
+      const [absolutePath, setAbsolutePath] = useState('');
+      const [sheetIndex, setSheetIndex] = useState(0);
+      const [edits, setEdits] = useState({});
+      const editsRef = useRef({});
+      editsRef.current = edits;
+      const [selected, setSelected] = useState(null);
+      const [editing, setEditing] = useState(null);
+      const [formulaValue, setFormulaValue] = useState('');
+      const [error, setError] = useState(null);
+      const [notice, setNotice] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [lastDiff, setLastDiff] = useState(null);
+
+      const contentRef = useRef(content);
+      contentRef.current = content;
+      const targetRef = useRef(target);
+      targetRef.current = target;
+      const readSequence = useRef(0);
+      const reported = useRef({ revision: -1, ended: false });
+
+      const sheet = workbook && workbook.sheets[sheetIndex] ? workbook.sheets[sheetIndex] : null;
+      const dirtyCount = Object.keys(edits).length;
+
+      const load = useCallback(async () => {
+        const current = targetRef.current;
+        const owner = contentRef.current;
+        if (!current) {
+          setError(new Error(translate('error.address')));
+          return;
+        }
+        const sequence = readSequence.current + 1;
+        readSequence.current = sequence;
+        setBusy(true);
+        setError(null);
+        try {
+          const result = await callApi('read', { sessionId: current.sessionId, path: current.path });
+          if (sequence !== readSequence.current) return;
+          setWorkbook({ ...result.workbook, stats: result.stats });
+          setVersion(result.version);
+          setAbsolutePath(result.absolutePath || '');
+          setSheetIndex(result.workbook.active || 0);
+          setSelected(null);
+          setEditing(null);
+          setFormulaValue('');
+          if (owner && owner.kind === 'renderer' && reported.current.revision !== owner.revision) {
+            reported.current = { revision: owner.revision, ended: true };
+            owner.loaded(result.version);
+          }
+        } catch (failure) {
+          if (sequence !== readSequence.current) return;
+          setError(failure);
+          if (owner && owner.kind === 'renderer' && reported.current.revision !== owner.revision) {
+            reported.current = { revision: owner.revision, ended: true };
+            owner.failed();
+          }
+        } finally {
+          if (sequence === readSequence.current) setBusy(false);
+        }
+      }, [key]);
+
+      useEffect(() => {
+        void load();
+      }, [key, revision, load]);
+
+      // Keep unsaved edits per document address while the panel switches files.
+      const previousKey = useRef(null);
+      useEffect(() => {
+        const prior = previousKey.current;
+        if (prior !== null && prior !== key) {
+          const currentEdits = editsRef.current;
+          if (Object.keys(currentEdits).length > 0) unsavedByKey.set(prior, currentEdits);
+          else unsavedByKey.delete(prior);
+        }
+        previousKey.current = key;
+        const saved = key === '' ? undefined : unsavedByKey.get(key);
+        if (saved && Object.keys(saved).length > 0) {
+          setEdits(saved);
+          setNotice(translate('status.restored', { count: Object.keys(saved).length }));
+        }
+        return () => {
+          if (previousKey.current !== null) {
+            const currentEdits = editsRef.current;
+            if (Object.keys(currentEdits).length > 0) unsavedByKey.set(previousKey.current, currentEdits);
+            else unsavedByKey.delete(previousKey.current);
+          }
+        };
+      }, [key]);
+
+      const cellAt = useCallback((sheetName, row, column) => {
+        if (!workbook) return null;
+        const found = workbook.sheets.find(item => item.name === sheetName);
+        if (!found || !found.rows[row]) return null;
+        return found.rows[row][column] || null;
+      }, [workbook]);
+
+      const valueOf = useCallback(cell => {
+        if (!cell) return '';
+        const edit = edits[cellKey(sheet ? sheet.name : '', cell.ref)];
+        return edit ? edit.text : cell.text;
+      }, [edits, sheet]);
+
+      const selectCell = useCallback((row, column) => {
+        if (!sheet) return;
+        const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
+        if (!cell) return;
+        setSelected({ row, column, ref: cell.ref });
+        const edit = edits[cellKey(sheet.name, cell.ref)];
+        setFormulaValue(edit ? edit.text : cell.text);
+      }, [edits, sheet]);
+
+      const commitEdit = useCallback((cell, value) => {
+        if (!cell || !sheet) return;
+        const editKey = cellKey(sheet.name, cell.ref);
+        const next = { ...editsRef.current };
+        if (value === cell.text) delete next[editKey];
+        else next[editKey] = { sheet: sheet.name, ref: cell.ref, text: value, kind: cell.kind };
+        editsRef.current = next;
+        setEdits(next);
+      }, [sheet]);
+
+      const beginEdit = useCallback((row, column) => {
+        if (!sheet) return;
+        const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
+        if (!cell) return;
+        if (!cell.editable) {
+          setNotice(reasonText(cell.reason) || translate('reason.empty-cell'));
+          return;
+        }
+        const editKey = cellKey(sheet.name, cell.ref);
+        const edit = edits[editKey];
+        setSelected({ row, column, ref: cell.ref });
+        setEditing({ row, column, ref: cell.ref, value: edit ? edit.text : cell.text });
+        setFormulaValue(edit ? edit.text : cell.text);
+      }, [edits, sheet]);
+
+      const finishEdit = useCallback((commit) => {
+        const active = editing;
+        if (!active || !sheet) return;
+        setEditing(null);
+        if (!commit) {
+          const cell = sheet.rows[active.row] ? sheet.rows[active.row][active.column] : null;
+          if (cell) setFormulaValue(valueOf(cell));
+          return;
+        }
+        const cell = sheet.rows[active.row] ? sheet.rows[active.row][active.column] : null;
+        if (!cell) return;
+        if (cell.kind === 'number' && active.value.trim() !== '') {
+          const number = Number(active.value);
+          if (!Number.isFinite(number)) {
+            setError({ code: 'invalid-number', message: translate('error.invalid-number') });
+            return;
+          }
+        }
+        commitEdit(cell, active.value);
+        setFormulaValue(active.value);
+      }, [commitEdit, editing, sheet, valueOf]);
+
+      const save = useCallback(async () => {
+        if (!workbook || dirtyCount === 0) return;
+        const current = targetRef.current;
+        if (!current) return;
+        const pending = Object.values(editsRef.current).filter(edit => edit && edit.sheet && edit.ref);
+        if (pending.length === 0) return;
+        setBusy(true);
+        setError(null);
+        setNotice(null);
+        try {
+          const result = await callApi('save', {
+            sessionId: current.sessionId,
+            path: current.path,
+            expectedVersion: version,
+            edits: pending.map(edit => ({ sheet: edit.sheet, ref: edit.ref, text: edit.text, kind: edit.kind })),
+          });
+          setVersion(result.version);
+          const changed = Array.isArray(result.changed) ? result.changed : [];
+          setWorkbook(previous => {
+            if (previous === null) return previous;
+            const bySheet = new Map();
+            for (const item of changed) {
+              if (!bySheet.has(item.sheet)) bySheet.set(item.sheet, new Map());
+              bySheet.get(item.sheet).set(item.ref, item.after);
+            }
+            return {
+              ...previous,
+              sheets: previous.sheets.map(item => {
+                const updates = bySheet.get(item.name);
+                if (!updates) return item;
+                return {
+                  ...item,
+                  rows: item.rows.map(line => line.map(cell => (cell && updates.has(cell.ref)
+                    ? { ...cell, text: updates.get(cell.ref), raw: updates.get(cell.ref) }
+                    : cell))),
+                };
+              }),
+            };
+          });
+          const sent = new Map(pending.map(edit => [cellKey(edit.sheet, edit.ref), edit.text]));
+          setEdits(previous => {
+            const next = { ...previous };
+            for (const edit of pending) {
+              const editKey = cellKey(edit.sheet, edit.ref);
+              if (next[editKey] && next[editKey].text === sent.get(editKey)) delete next[editKey];
+            }
+            return next;
+          });
+          setLastDiff(changed);
+          setNotice(translate('status.saved', { count: changed.length }));
+        } catch (failure) {
+          setError(failure);
+        } finally {
+          setBusy(false);
+        }
+      }, [dirtyCount, version, workbook]);
+
+      useEffect(() => {
+        const onKeyDown = event => {
+          if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
+          event.preventDefault();
+          if (!busy) void save();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [busy, save]);
+
+      const openInDataConsole = useCallback(async () => {
+        const current = targetRef.current;
+        if (!current || absolutePath === '') return;
+        if (dirtyCount > 0) {
+          setNotice(translate('status.saveFirst'));
+          return;
+        }
+        setBusy(true);
+        setError(null);
+        setNotice(null);
+        try {
+          const response = await fetch(DATA_CONSOLE_OPEN, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              path: absolutePath,
+              baseDir: absolutePath.slice(0, Math.max(absolutePath.lastIndexOf('/'), absolutePath.lastIndexOf('\\')) + 1),
+              sessionId: current.sessionId,
+            }),
+          });
+          let data = null;
+          try {
+            data = await response.json();
+          } catch {
+            data = null;
+          }
+          if (response.status === 404 || (data && data.ok === false && /unknown|not found/i.test(data.error?.message || ''))) {
+            throw Object.assign(new Error(translate('error.data-console-missing')), { code: 'data-console-missing' });
+          }
+          if (!response.ok || !data || data.ok !== true) {
+            throw Object.assign(new Error((data && data.error && data.error.message) || translate('error.http', { status: response.status })), {
+              code: (data && data.error && data.error.code) || `http-${response.status}`,
+            });
+          }
+          window.dispatchEvent(new CustomEvent(DATA_CONSOLE_EVENT, {
+            detail: { sessionId: current.sessionId, datasetId: data.dataset?.id ?? null, path: absolutePath },
+          }));
+          const hasFormula = Boolean(workbook && workbook.stats && workbook.stats.hasFormula);
+          setNotice(hasFormula ? `${translate('status.dataConsoleOpened')} ${translate('status.formulaWarning')}` : translate('status.dataConsoleOpened'));
+        } catch (failure) {
+          setError(failure);
+        } finally {
+          setBusy(false);
+        }
+      }, [absolutePath, dirtyCount, workbook]);
+
+      const gridKeyDown = useCallback(event => {
+        if (editing || !sheet || !selected) return;
+        if (event.target && event.target.tagName === 'INPUT') return;
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          beginEdit(selected.row, selected.column);
+          return;
+        }
+        if (event.key === 'Escape') {
+          setSelected(null);
+          return;
+        }
+        const rowDelta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+        const colDelta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        if (rowDelta === 0 && colDelta === 0) return;
+        event.preventDefault();
+        const row = Math.max(0, Math.min(sheet.rowCount - 1, selected.row + rowDelta));
+        const column = Math.max(0, Math.min(sheet.colCount - 1, selected.column + colDelta));
+        if (sheet.rows[row] && sheet.rows[row][column]) selectCell(row, column);
+      }, [beginEdit, editing, selectCell, selected, sheet]);
+
+      const diffNodes = (lastDiff || []).map(item => h('div', { key: `${item.sheet}:${item.ref}`, style: styles.diffRow },
+        h('div', { style: styles.diffLabel }, `${item.sheet} · ${item.ref}`),
+        h('div', { style: styles.diffBefore }, item.before === '' ? translate('empty.text') : item.before),
+        h('div', { style: styles.diffAfter }, item.after === '' ? translate('empty.text') : item.after)));
+
+      const columnHeaders = [];
+      const gridRows = [];
+      if (sheet) {
+        columnHeaders.push(h('th', { key: 'corner', style: styles.corner }, ''));
+        for (let column = 0; column < sheet.colCount; column += 1) {
+          columnHeaders.push(h('th', { key: `c${column}`, style: { ...styles.column, width: sheet.widths[column] ? Math.min(260, Math.max(64, sheet.widths[column] * 7 + 20)) : 110 } }, columnName(column)));
+        }
+        const mergeMap = new Map();
+        for (const merge of sheet.merges || []) mergeMap.set(`${merge.top}:${merge.left}`, merge);
+        const covered = new Set();
+        for (const merge of sheet.merges || []) {
+          for (let row = merge.top; row <= merge.bottom; row += 1) {
+            for (let column = merge.left; column <= merge.right; column += 1) {
+              if (row !== merge.top || column !== merge.left) covered.add(`${row}:${column}`);
+            }
+          }
+        }
+        for (let row = 0; row < sheet.rowCount; row += 1) {
+          const cells = [h('th', { key: `r${row}`, style: styles.rowNumber }, String(row + 1))];
+          for (let column = 0; column < sheet.colCount; column += 1) {
+            if (covered.has(`${row}:${column}`)) continue;
+            const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
+            const merge = mergeMap.get(`${row}:${column}`);
+            const colSpan = merge ? merge.right - merge.left + 1 : 1;
+            const selectedHere = selected && selected.row === row && selected.column === column;
+            const editingHere = editing && editing.row === row && editing.column === column;
+            const edit = cell ? edits[cellKey(sheet.name, cell.ref)] : null;
+            const display = edit ? edit.text : (cell ? cell.text : '');
+            const cellStyle = { ...styles.cell };
+            if (cell && !cell.editable) Object.assign(cellStyle, styles.cellLocked);
+            if (cell && cell.style) {
+              if (cell.style.fill) cellStyle.background = cell.style.fill;
+              if (cell.style.bold) cellStyle.fontWeight = 600;
+              if (cell.style.italic) cellStyle.fontStyle = 'italic';
+              if (cell.style.color) cellStyle.color = cell.style.color;
+              if (cell.style.align) cellStyle.textAlign = cell.style.align;
+            }
+            if (edit) cellStyle.background = 'rgba(201,138,0,0.18)';
+            if (selectedHere) Object.assign(cellStyle, styles.cellSelected);
+            const title = cell && !cell.editable ? reasonText(cell.reason) : '';
+            cells.push(h('td', {
+              key: `c${row}-${column}`,
+              colSpan,
+              style: cellStyle,
+              title,
+              onClick: () => { if (cell) selectCell(row, column); },
+              onDoubleClick: () => { if (cell) beginEdit(row, column); },
+              children: editingHere
+                ? h('input', {
+                  style: styles.cellInput,
+                  autoFocus: true,
+                  value: editing.value,
+                  onChange: event => setEditing(current => (current === null ? current : { ...current, value: event.target.value })),
+                  onBlur: () => finishEdit(true),
+                  onKeyDown: event => {
+                    if (event.key === 'Enter') { event.preventDefault(); finishEdit(true); }
+                    if (event.key === 'Escape') { event.preventDefault(); finishEdit(false); }
+                  },
+                })
+                : (display === '' ? '' : display),
+            }));
+          }
+          gridRows.push(h('tr', { key: `row${row}` }, cells));
+        }
+      }
+
+      const currentCell = selected && sheet && sheet.rows[selected.row] ? sheet.rows[selected.row][selected.column] : null;
+      const formulaDisabled = !currentCell || !currentCell.editable;
+
+      return h('div', { style: styles.root, onKeyDown: gridKeyDown },
+        h('div', { style: styles.toolbar },
+          h('div', { style: styles.meta },
+            h('div', { style: styles.path, title: target ? target.path : '' }, target ? target.path : translate('error.address')),
+            h('div', { style: styles.state },
+              outside ? `${translate('status.outsideWorkspace')} · ` : '',
+              busy ? translate('status.reading') : (dirtyCount > 0 ? translate('status.unsaved', { count: dirtyCount }) : translate('status.noChanges')))),
+          h('div', { style: styles.actions },
+            h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void load(); } }, translate('action.refresh')),
+            h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void openInDataConsole(); } }, translate('action.openDataConsole')),
+            h('button', { type: 'button', style: styles.primary, disabled: busy || dirtyCount === 0, onClick: () => { void save(); } }, translate('action.save')))),
+        error ? h('div', { style: styles.error }, localizedError(error)) : null,
+        notice ? h('div', { style: styles.notice }, notice) : null,
+        workbook ? h('div', { style: styles.tabs },
+          workbook.sheets.map((item, index) => h('button', {
+            key: item.name,
+            type: 'button',
+            style: index === sheetIndex ? styles.tabActive : styles.tab,
+            onClick: () => {
+              setSheetIndex(index);
+              setSelected(null);
+              setEditing(null);
+              setFormulaValue('');
+            },
+          }, item.name))) : null,
+        workbook ? h('div', { style: styles.formula },
+          h('div', { style: styles.formulaRef }, selected ? selected.ref : ''),
+          h('input', {
+            style: styles.formulaInput,
+            value: formulaValue,
+            disabled: formulaDisabled,
+            placeholder: currentCell && !currentCell.editable ? reasonText(currentCell.reason) : '',
+            onChange: event => setFormulaValue(event.target.value),
+            onKeyDown: event => {
+              if (event.key !== 'Enter' || !currentCell) return;
+              event.preventDefault();
+              const next = { ...editsRef.current };
+              const editKey = cellKey(sheet.name, currentCell.ref);
+              if (formulaValue === currentCell.text) delete next[editKey];
+              else next[editKey] = { sheet: sheet.name, ref: currentCell.ref, text: formulaValue, kind: currentCell.kind };
+              editsRef.current = next;
+              setEdits(next);
+            },
+          })) : null,
+        busy && !workbook ? h('div', { style: styles.loading }, translate('status.reading')) : null,
+        sheet ? h('div', { style: styles.grid },
+          h('table', { style: styles.table },
+            h('thead', null, h('tr', null, columnHeaders)),
+            h('tbody', null, gridRows))) : null,
+        lastDiff && lastDiff.length > 0 ? h('div', { style: styles.diff },
+          h('div', { style: styles.diffTitle }, translate('diff.title')),
+          diffNodes) : null,
+        workbook ? h('div', { style: styles.footer },
+          translate('footer.stats', { editable: workbook.stats?.editable ?? 0, cells: workbook.stats?.cells ?? 0 })) : null);
+    }
+
+    return {
+      inject: ['slots', 'documentPreviews', 'locale'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'excel-limited-editor: dictionaries');
+        locale = {
+          t: ctx.locale.bind(NS),
+          subscribe: callback => ctx.locale.subscribe(callback),
+          getSnapshot: () => ctx.locale.getSnapshot(),
+        };
+        ctx.effect(() => ctx.documentPreviews.register({
+          id: RENDERER_ID,
+          extensions: ['xlsx'],
+          binaryExtensions: ['xlsx'],
+          priority: 'extension',
+          title: () => translate('renderer.title'),
+          loading: 'renderer',
+        }), 'excel-limited-editor: renderer');
+        ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register({
+          name: 'sidebar.right.tab.document',
+          key: RENDERER_ID,
+        }, EditorBody)), 'excel-limited-editor: body');
+      },
+    };
+  },
+});
