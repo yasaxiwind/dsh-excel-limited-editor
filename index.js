@@ -186,7 +186,8 @@ export function runPython(command, filePath, stdinText) {
                   : error.code === 'rich-text' ? 422
                     : error.code === 'date-cell' ? 422
                       : error.code === 'unsupported-type' ? 422
-                        : error.code === 'outside-view' ? 422
+                        : error.code === 'sheet-protected' ? 422
+                          : error.code === 'outside-view' ? 422
                           : error.code === 'structural-change' ? 422
                             : error.code === 'stale-block' ? 409
                               : error.code === 'file-locked' ? 423

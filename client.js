@@ -24,16 +24,23 @@ window.__ModuleLoader__.load({
       'renderer.title': 'XLSX 受限编辑',
       'action.refresh': '刷新',
       'action.save': '保存',
+      'action.saveAs': '另存为',
       'action.openDataConsole': '在数据台打开',
+      'saveAs.title': '另存为副本',
+      'saveAs.hint': '目标路径：相对原文件目录，或绝对路径；不会修改原文件。',
+      'saveAs.suffix': '副本',
+      'saveAs.error': '另存失败',
       'status.unsaved': '未保存 {count} 处',
       'status.noChanges': '无改动',
       'status.reading': '读取中…',
       'status.saved': '已保存 {count} 处修改',
+      'status.savedAs': '已另存为 {path}（原文件未修改）',
       'status.restored': '已恢复 {count} 处未保存修改',
       'status.outsideWorkspace': '工作区外',
       'status.dataConsoleOpened': '已在数据台打开；可继续做画像、SQL、图表或导出。',
       'status.saveFirst': '请先保存，再在数据台打开。',
       'status.formulaWarning': '工作簿含公式；数据台读取的是上次保存的缓存值，公式依赖本次修改时请先在 Excel 中重算。',
+      'formula.banner': '工作簿含公式：数据台读取缓存值；修改输入单元格后，请先在 Excel 中重算并保存。',
       'footer.stats': '可编辑 {editable} / 共 {cells} 个单元格 · 只改值，不改工作表、公式、样式和合并区域',
       'diff.title': '本次保存的改动',
       'label.cell': '{ref}',
@@ -48,6 +55,7 @@ window.__ModuleLoader__.load({
       'error.rich-text': '富文本单元格是只读的。',
       'error.date-cell': '日期单元格是只读的；请先在 Excel 中改成文本或数字。',
       'error.unsupported-type': '这个单元格的类型暂不支持编辑。',
+      'error.sheet-protected': '工作表被保护；请先在 Excel 中取消保护。',
       'error.empty-cell': '空单元格不在此编辑器的范围内；请先在 Excel 中填入。',
       'error.invalid-number': '这个单元格是数字类型，请输入有效数字。',
       'error.control-character': '文字里不能包含控制字符。',
@@ -69,6 +77,7 @@ window.__ModuleLoader__.load({
       'reason.rich-text': '富文本',
       'reason.date-cell': '日期单元格',
       'reason.unsupported-type': '暂不支持的类型',
+      'reason.sheet-protected': '工作表受保护',
       'reason.empty-cell': '空单元格',
       'saveAs.suffix': '副本',
     };
@@ -77,16 +86,23 @@ window.__ModuleLoader__.load({
       'renderer.title': 'XLSX restricted editor',
       'action.refresh': 'Refresh',
       'action.save': 'Save',
+      'action.saveAs': 'Save As',
       'action.openDataConsole': 'Open in Data Console',
+      'saveAs.title': 'Save a copy as',
+      'saveAs.hint': 'Target path: relative to the source folder, or absolute; the original is not modified.',
+      'saveAs.suffix': 'copy',
+      'saveAs.error': 'Save As failed',
       'status.unsaved': '{count} unsaved',
       'status.noChanges': 'No changes',
       'status.reading': 'Reading…',
       'status.saved': 'Saved {count} change(s)',
+      'status.savedAs': 'Saved a copy as {path} (the original is unchanged)',
       'status.restored': 'Restored {count} unsaved change(s)',
       'status.outsideWorkspace': 'Outside workspace',
       'status.dataConsoleOpened': 'Opened in Data Console; profile, query, chart or export it there.',
       'status.saveFirst': 'Save the workbook before opening it in Data Console.',
       'status.formulaWarning': 'This workbook has formulas. Data Console reads the cached results from the last save; recalculate in Excel first if a formula depends on your edits.',
+      'formula.banner': 'This workbook has formulas: Data Console reads cached results. Recalculate and save in Excel after changing an input cell.',
       'footer.stats': 'Editable {editable} / {cells} cells · values only; sheets, formulas, styles and merges stay untouched',
       'diff.title': 'Saved changes',
       'label.cell': '{ref}',
@@ -101,6 +117,7 @@ window.__ModuleLoader__.load({
       'error.rich-text': 'Rich-text cells are read-only.',
       'error.date-cell': 'Date cells are read-only; convert them to text or a number in Excel first.',
       'error.unsupported-type': 'This cell type is not editable yet.',
+      'error.sheet-protected': 'The worksheet is protected; unprotect it in Excel first.',
       'error.empty-cell': 'Empty cells are outside this editor; fill them in Excel first.',
       'error.invalid-number': 'This cell is numeric; enter a valid number.',
       'error.control-character': 'Text cannot contain control characters.',
@@ -122,6 +139,7 @@ window.__ModuleLoader__.load({
       'reason.rich-text': 'rich text',
       'reason.date-cell': 'date cell',
       'reason.unsupported-type': 'unsupported type',
+      'reason.sheet-protected': 'protected worksheet',
       'reason.empty-cell': 'empty cell',
       'saveAs.suffix': 'copy',
     };
@@ -219,6 +237,23 @@ window.__ModuleLoader__.load({
       return text === key ? failure.message : text;
     }
 
+    /** Suggest a sibling path for Save As: "<name> (copy).xlsx". */
+    function copySuggestionPath(filePath) {
+      const slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+      const directory = filePath.slice(0, slash + 1);
+      const name = filePath.slice(slash + 1);
+      const dot = name.toLowerCase().lastIndexOf('.xlsx');
+      const stem = dot > 0 ? name.slice(0, dot) : name;
+      const extension = dot > 0 ? name.slice(dot) : '';
+      return `${directory}${stem} (${translate('saveAs.suffix')})${extension}`;
+    }
+
+    function copySuggestionName(filePath) {
+      const suggestion = copySuggestionPath(filePath);
+      const slash = Math.max(suggestion.lastIndexOf('/'), suggestion.lastIndexOf('\\'));
+      return suggestion.slice(slash + 1);
+    }
+
     const styles = {
       root: {
         display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0,
@@ -266,6 +301,22 @@ window.__ModuleLoader__.load({
       diffBefore: { color: 'var(--dsw-alias-label-error, #c0392b)', textDecoration: 'line-through' },
       diffAfter: { color: '#1e8449' },
       loading: { padding: 14, opacity: 0.7 },
+      formulaBanner: {
+        padding: '6px 10px', fontSize: 12, background: 'rgba(201,138,0,0.14)',
+        borderBottom: '1px solid rgba(201,138,0,0.35)', flex: '0 0 auto',
+      },
+      saveAs: {
+        padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6,
+        borderBottom: '1px solid rgba(127,127,127,0.25)', flex: '0 0 auto',
+      },
+      saveAsHint: { fontSize: 11, opacity: 0.6 },
+      saveAsRow: { display: 'flex', flexDirection: 'column', gap: 6 },
+      saveAsInput: {
+        width: '100%', boxSizing: 'border-box', font: 'inherit', fontSize: 12,
+        padding: '4px 6px', border: '1px solid rgba(127,127,127,0.3)', borderRadius: 4,
+        background: 'transparent', color: 'inherit',
+      },
+      saveAsError: { fontSize: 12, color: 'var(--dsw-alias-label-error, #c0392b)' },
     };
 
     function EditorBody(props) {
@@ -290,6 +341,7 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState(null);
       const [busy, setBusy] = useState(false);
       const [lastDiff, setLastDiff] = useState(null);
+      const [saveAs, setSaveAs] = useState(null);
 
       const contentRef = useRef(content);
       contentRef.current = content;
@@ -322,6 +374,7 @@ window.__ModuleLoader__.load({
           setSelected(null);
           setEditing(null);
           setFormulaValue('');
+          setSaveAs(null);
           if (owner && owner.kind === 'renderer' && reported.current.revision !== owner.revision) {
             reported.current = { revision: owner.revision, ended: true };
             owner.loaded(result.version);
@@ -502,6 +555,69 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('keydown', onKeyDown);
       }, [busy, save]);
 
+      const submitSaveAs = useCallback(async (targetPath, confirmed) => {
+        const current = targetRef.current;
+        if (!current || !workbook) return;
+        const pending = Object.values(editsRef.current).filter(edit => edit && edit.sheet && edit.ref);
+        setBusy(true);
+        setError(null);
+        setNotice(null);
+        try {
+          const result = await callApi('save-as', {
+            sessionId: current.sessionId,
+            path: current.path,
+            expectedVersion: version,
+            targetPath,
+            overwrite: confirmed === true,
+            edits: pending.map(edit => ({ sheet: edit.sheet, ref: edit.ref, text: edit.text, kind: edit.kind })),
+          });
+          const sent = new Map(pending.map(edit => [cellKey(edit.sheet, edit.ref), edit.text]));
+          setEdits(previous => {
+            const next = { ...previous };
+            for (const edit of pending) {
+              const editKey = cellKey(edit.sheet, edit.ref);
+              if (next[editKey] && next[editKey].text === sent.get(editKey)) delete next[editKey];
+            }
+            return next;
+          });
+          setLastDiff(Array.isArray(result.changed) ? result.changed : []);
+          setNotice(translate('status.savedAs', { path: result.target ?? targetPath }));
+          setSaveAs(null);
+        } catch (failure) {
+          setError(failure);
+          setSaveAs(currentState => (currentState === null ? currentState : { ...currentState, error: failure }));
+        } finally {
+          setBusy(false);
+        }
+      }, [version, workbook]);
+
+      const chooseSaveAs = useCallback(async () => {
+        const current = targetRef.current;
+        if (!current) return;
+        setBusy(true);
+        setError(null);
+        setNotice(null);
+        try {
+          const picked = await callApi('pick-save-path', {
+            sessionId: current.sessionId,
+            path: current.path,
+            suggestedName: copySuggestionName(current.path),
+            title: translate('saveAs.title'),
+          });
+          if (picked.canceled) return;
+          await submitSaveAs(picked.targetPath, true);
+        } catch (failure) {
+          if (failure.code === 'dialog-unavailable' || failure.code === 'dialog-timeout') {
+            setSaveAs({ path: copySuggestionPath(current.path), confirmed: false, error: null });
+            setNotice(translate('error.dialog-unavailable'));
+          } else {
+            setError(failure);
+          }
+        } finally {
+          setBusy(false);
+        }
+      }, [submitSaveAs]);
+
       const openInDataConsole = useCallback(async () => {
         const current = targetRef.current;
         if (!current || absolutePath === '') return;
@@ -653,10 +769,40 @@ window.__ModuleLoader__.load({
               busy ? translate('status.reading') : (dirtyCount > 0 ? translate('status.unsaved', { count: dirtyCount }) : translate('status.noChanges')))),
           h('div', { style: styles.actions },
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void load(); } }, translate('action.refresh')),
+            h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void chooseSaveAs(); } }, translate('action.saveAs')),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void openInDataConsole(); } }, translate('action.openDataConsole')),
             h('button', { type: 'button', style: styles.primary, disabled: busy || dirtyCount === 0, onClick: () => { void save(); } }, translate('action.save')))),
         error ? h('div', { style: styles.error }, localizedError(error)) : null,
         notice ? h('div', { style: styles.notice }, notice) : null,
+        saveAs ? h('div', { style: styles.saveAs },
+          h('div', { style: styles.saveAsHint }, translate('saveAs.hint')),
+          h('div', { style: styles.saveAsRow },
+            h('input', {
+              type: 'text',
+              style: styles.saveAsInput,
+              value: saveAs.path,
+              spellCheck: false,
+              onChange: event => setSaveAs(current => (current === null ? current : { ...current, path: event.target.value })),
+              onKeyDown: event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void submitSaveAs(saveAs.path, false);
+                }
+                if (event.key === 'Escape') setSaveAs(null);
+              },
+            }),
+            h('div', { style: styles.actions },
+              h('button', { type: 'button', style: styles.button, onClick: () => setSaveAs(null) }, translate('action.cancel')),
+              h('button', {
+                type: 'button',
+                style: styles.primary,
+                disabled: busy || saveAs.path.trim() === '',
+                onClick: () => { void submitSaveAs(saveAs.path, false); },
+              }, translate('action.saveAs')))),
+          saveAs.error ? h('div', { style: styles.saveAsError }, localizedError(saveAs.error)) : null) : null,
+        workbook && workbook.stats && workbook.stats.hasFormula
+          ? h('div', { style: styles.formulaBanner }, translate('formula.banner'))
+          : null,
         workbook ? h('div', { style: styles.tabs },
           workbook.sheets.map((item, index) => h('button', {
             key: item.name,

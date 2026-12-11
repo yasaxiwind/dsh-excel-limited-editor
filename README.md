@@ -26,6 +26,13 @@ someone else produced.
   an atomic replace; a file held open by Excel/WPS reports `file-locked`.
 - Keeps unsaved edits per document while the panel switches files, and saves
   with **Ctrl+S**.
+- **Save As** writes the current edits to a new `.xlsx` and leaves the original
+  unchanged. On Windows it opens the native Explorer dialog; when that is
+  unavailable it falls back to an inline path field. The editor keeps the
+  original file open and reports the copy path.
+- Shows a formula warning banner when the workbook contains formulas: Data
+  Console reads cached results, so recalculate and save in Excel after changing
+  an input cell.
 - **Open in Data Console**: after saving, the workbook is opened through
   `dsh-data-console`'s authenticated `/api/data-console/open` route, and a
   `dsh-data-console:open` window event opens the panel and selects the dataset.
@@ -88,9 +95,11 @@ change needs a window refresh.
   truncated with a notice.
 - Formula cells show the cached value or `=formula`; they are read-only.
 - Date cells are read-only (the sidecar does not guess date/number types).
+- Protected worksheets are read-only; unprotect them in Excel first.
 - Merged ranges: only the top-left cell is editable.
 - Formula cached values in Data Console can be stale after editing their input
   cells; the handoff warns about this.
+- Save As writes a copy; it does not switch the editor to the new file.
 
 ## Tests
 
@@ -110,6 +119,8 @@ save changes only the target cells and the target worksheet part.
 - 只改已存在的文本/数字单元格；工作表、公式、样式、合并、图表、透视表等结构一律不动；
 - 公式、富文本、日期、布尔、错误值、合并区域非左上角一律只读；
 - 保存带内容哈希版本守卫、原子写回和修改前后 diff；
+- 另存为可把当前修改写到新副本，原文件保持不变；Windows 上使用原生保存对话框，不可用时回退到路径输入；
+- 工作簿含公式时显示重算提示：数据台读取缓存值，修改输入后请先在 Excel 中重算；
 - 保存后一键交给 `dsh-data-console` 做画像、SQL、图表和导出；
 - 不是 Excel 替代品：不能增删行列/工作表，不能改公式或样式。
 

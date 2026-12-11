@@ -9,7 +9,7 @@
 - 解析 `xl/workbook.xml`、`xl/_rels/workbook.xml.rels`、各 `xl/worksheets/sheetN.xml`、`xl/sharedStrings.xml`、`xl/styles.xml`；
 - 返回工作表、单元格值、基础样式（加粗、斜体、颜色、填充、对齐、数字格式）、合并区域、列宽、隐藏行列；
 - 单元格类型：共享字符串、内联字符串、数字、布尔、错误、日期（按样式识别）；
-- 只读原因：`formula`、`rich-text`、`date-cell`、`unsupported-type`、`merged-cell`、`empty-cell`；
+- 只读原因：`formula`、`rich-text`、`date-cell`、`unsupported-type`、`merged-cell`、`sheet-protected`、`empty-cell`；
 - 网格最多显示 400 行 × 50 列（16,000 个单元格），超出部分截断并标记。
 
 ## 写
@@ -18,8 +18,11 @@
 - 文本写成 `t="inlineStr"`，**不修改 `xl/sharedStrings.xml`**，因此不会影响引用同一共享字符串的其他单元格；
 - 数字写回 `<v>`，保留原 `s`（样式索引）；
 - 清空文本时移除 `<v>/<is>/<f>`，保留样式；
-- 拒绝：公式、富文本、日期、布尔/错误、合并区域非左上角、空单元格、越界单元格、未知工作表；
-- 保存前检查内容哈希；写入同目录临时文件并 `os.replace`，失败时区分 `file-locked` / `write-denied`。
+- 拒绝：公式、富文本、日期、布尔/错误、合并区域非左上角、空单元格、保护工作表、越界单元格、未知工作表；
+- 工作表保护（`sheetProtection sheet="1"`）时整张表只读，保存被拒绝；
+- 保存前检查内容哈希；写入同目录临时文件并 `os.replace`，失败时区分 `file-locked` / `write-denied`；
+- 另存为：把当前修改写到用户选择的 `.xlsx` 副本，原文件不变；Windows 原生对话框不可用时回退到路径输入；
+- 工作簿含公式时显示重算提示：数据台读取的是缓存值。
 
 ## 与 dsh-data-console 联动
 
@@ -33,4 +36,4 @@
 
 - `.xlsx` only；`.xls`、`.xlsm`、加密文件拒绝；
 - 不支持增删行列/工作表、改样式、改公式、改图表/透视表/条件格式；
-- 不创建、移动或删除文件（保存只写当前工作簿）。
+- 保存只写当前工作簿，另存为只写用户指定的副本；不创建、移动或删除其他文件。

@@ -434,6 +434,8 @@ def _read_sheet(archive, sheet, shared, styles):
     except ET.ParseError:
         raise EditError('bad-package', 'worksheet "%s" is not valid XML' % sheet['name'])
     merges = _merge_map(root)
+    protection = root.find('m:sheetProtection', NS)
+    protected = protection is not None and protection.get('sheet') in ('1', 'true')
     cells = {}
     hidden_rows = set()
     max_row = -1
@@ -460,6 +462,9 @@ def _read_sheet(archive, sheet, shared, styles):
                 described = _cell_from_element(cell, shared, styles, anchor)
                 if described is None:
                     continue
+                if protected:
+                    described['editable'] = False
+                    described['reason'] = 'sheet-protected'
                 if merge is not None:
                     described['merge'] = merge['ref']
                     described['merged'] = True
@@ -500,6 +505,7 @@ def _read_sheet(archive, sheet, shared, styles):
         'widths': _column_widths(root),
         'hiddenRows': sorted(hidden_rows),
         'hiddenCols': hidden_cols,
+        'protected': protected,
         'truncated': display_rows < total_rows or display_cols < total_cols,
     }
 
@@ -613,6 +619,9 @@ def _set_cell_value(cell, kind: str, text: str):
 
 
 def _apply_to_root(root, edits, shared, styles, sheet_name):
+    protection = root.find('m:sheetProtection', NS)
+    if protection is not None and protection.get('sheet') in ('1', 'true'):
+        raise EditError('sheet-protected', 'worksheet "%s" is protected; unprotect it in Excel first' % sheet_name)
     sheet_data = root.find('m:sheetData', NS)
     if sheet_data is None:
         raise EditError('structural-change', 'worksheet "%s" has no cell table' % sheet_name)

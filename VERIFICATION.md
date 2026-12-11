@@ -6,7 +6,7 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
 
 | Check | Command | Result |
 |---|---|---|
-| Python sidecar suite | `python -m pytest tests -p no:cacheprovider` | 15 passed |
+| Python sidecar suite | `python -m pytest tests -p no:cacheprovider` | 21 passed (15 contract + 6 compatibility) |
 | Host route/unit tests | `node --test tests/host/*.test.mjs` | 10 passed |
 | Package verification | `node scripts/verify-package.mjs` | ok — 15 packed files, version 0.1.0 |
 | Tarball contents | `npm pack --dry-run --json` | matches the allowlist; no tests, caches or tarballs |
@@ -24,11 +24,26 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
   dataset and its column profile; the formula-cache warning was shown because
   the workbook has formulas.
 - A formula cell could not be edited; the reason was shown in the formula bar.
+- The formula warning banner was visible under the toolbar for the demo
+  workbook; the Data Console handoff notice repeated the cached-value warning.
+- Save As fallback: with the native-dialog route forced to
+  `dialog-unavailable`, the inline path row appeared and wrote
+  `excel-demo-copy.xlsx`. With a pending edit (`B3 15 → 16`), the copy read back
+  `B3 = 16` while `excel-demo.xlsx` stayed at `15`; the editor kept the original
+  file open and cleared the saved edit.
+- Compatibility fixtures (XlsxWriter and openpyxl) covered shared strings,
+  merged headers, formulas, freeze panes, autofilters, data validation,
+  conditional formatting, tables, comments, hyperlinks, charts, images, hidden
+  rows/columns, sheet protection and a 600-row sheet truncated to the 400-row
+  grid; every non-worksheet package part stayed byte-identical and the
+  worksheet features survived the edit.
 
 ## Known limits
 
 - Only existing text/number cells are editable; empty cells, formulas, rich
-  text, dates, booleans, errors and merged non-anchor cells are read-only.
+  text, dates, booleans, errors, protected worksheets and merged non-anchor
+  cells are read-only.
 - The grid shows up to 400 rows × 50 columns.
 - Data Console reads cached formula results; the handoff warns when the workbook
   contains formulas.
+- Save As writes a copy and leaves the editor on the original workbook.
