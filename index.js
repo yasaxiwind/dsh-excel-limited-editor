@@ -177,24 +177,20 @@ export function runPython(command, filePath, stdinText) {
       }
       const error = parsed.error ?? {};
       const message = typeof error.message === 'string' ? error.message : 'workbook operation failed';
-      const status = error.code === 'refused' ? 422
-        : error.code === 'control-character' ? 422
-          : error.code === 'invalid-number' ? 422
-            : error.code === 'empty-cell' ? 422
-              : error.code === 'formula' ? 422
-                : error.code === 'merged-cell' ? 422
-                  : error.code === 'rich-text' ? 422
-                    : error.code === 'date-cell' ? 422
-                      : error.code === 'unsupported-type' ? 422
-                        : error.code === 'sheet-protected' ? 422
-                          : error.code === 'outside-view' ? 422
-                          : error.code === 'structural-change' ? 422
-                            : error.code === 'stale-block' ? 409
-                              : error.code === 'file-locked' ? 423
-                                : error.code === 'not-found' ? 404
-                                  : error.code === 'target-exists' ? 409
-                                    : error.code === 'same-path' ? 400
-                                      : 500;
+      const refusals = new Set([
+        'refused', 'control-character', 'invalid-number', 'invalid-date', 'invalid-boolean',
+        'invalid-error', 'invalid-formula', 'empty-cell', 'formula', 'shared-formula',
+        'merged-cell', 'rich-text', 'date-cell', 'unsupported-type', 'sheet-protected',
+        'outside-view', 'structural-change', 'unrestricted-only', 'text-too-long',
+        'not-xlsx', 'bad-package', 'too-large', 'bad-ref', 'unknown-sheet',
+      ]);
+      const status = refusals.has(error.code) ? 422
+        : error.code === 'stale-block' ? 409
+          : error.code === 'file-locked' ? 423
+            : error.code === 'not-found' ? 404
+              : error.code === 'target-exists' ? 409
+                : error.code === 'same-path' ? 400
+                  : 500;
       finish(reject, new RequestError(status, typeof error.code === 'string' ? error.code : 'python-error', message));
     });
     // A child that exits before reading stdin makes the write fail with EPIPE.
@@ -264,6 +260,8 @@ async function versionOf(target) {
   return `sha256:${createHash('sha256').update(data).digest('hex')}`;
 }
 
+const EDIT_KINDS = new Set(['text', 'number', 'formula', 'date', 'boolean', 'error']);
+
 function sanitizeEdits(value) {
   if (!Array.isArray(value)) {
     throw new RequestError(400, 'bad-request', '"edits" must be an array');
@@ -277,7 +275,7 @@ function sanitizeEdits(value) {
     const sheet = item.sheet;
     const ref = item.ref;
     const text = item.text;
-    const kind = item.kind === 'number' ? 'number' : 'text';
+    const kind = EDIT_KINDS.has(item.kind) ? item.kind : 'text';
     if (typeof sheet !== 'string' || sheet === '') continue;
     if (typeof ref !== 'string' || ref === '') continue;
     if (typeof text !== 'string') continue;
@@ -454,10 +452,11 @@ async function handleSave(ctx, body) {
       throw new RequestError(409, 'conflict', 'the file changed on disk; reload before saving');
     }
     const edits = sanitizeEdits(body.edits);
+    const mode = body.mode === 'unrestricted' ? 'unrestricted' : 'restricted';
     if (edits.length === 0) {
       return { ok: true, applied: [], changed: [], version: current };
     }
-    const result = await runPython('save', target, JSON.stringify({ edits }));
+    const result = await runPython('save', target, JSON.stringify({ edits, mode }));
     const version = await versionOf(target);
     return { ok: true, applied: result.applied ?? [], changed: result.changed ?? [], version };
   } finally {
@@ -491,9 +490,11 @@ async function handleSaveAs(ctx, body) {
     throw new RequestError(400, 'target-missing', 'the target directory does not exist');
   }
   const edits = sanitizeEdits(body.edits);
+  const mode = body.mode === 'unrestricted' ? 'unrestricted' : 'restricted';
   const result = await runPython('save-as', source, JSON.stringify({
     target,
     edits,
+    mode,
     overwrite: body.overwrite === true,
   }));
   return {

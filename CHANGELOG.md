@@ -14,6 +14,12 @@ All notable changes to this project are recorded here. Versions follow semver.
   copied unchanged.
 - Version-guarded, atomic saves with `file-locked` / `write-denied` / `conflict`
   reporting.
+- **Restricted / Unlimited mode**: the editor starts in Restricted mode (text
+  and number cells only). The Unlimited button unlocks ordinary formula cells,
+  dates, booleans, errors and rich text; rows/columns/sheets, styles and merges
+  still cannot change, and shared/array formulas plus protected sheets stay
+  read-only. Formula edits clear the stale cached value and set
+  `fullCalcOnLoad`.
 - **Save As** writes the current edits to a copy, using the Windows native
   dialog when available and an inline path field otherwise; the original stays
   unchanged.

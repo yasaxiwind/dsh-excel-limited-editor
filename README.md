@@ -33,6 +33,14 @@ someone else produced.
 - Shows a formula warning banner when the workbook contains formulas: Data
   Console reads cached results, so recalculate and save in Excel after changing
   an input cell.
+- **Restricted / Unlimited mode**: the editor starts in Restricted mode, where
+  formulas, dates, booleans, errors and rich text are read-only. The
+  **无限制 / Unlimited** button unlocks those cells for editing (formula text
+  such as `=B3*C3*2`, ISO dates, TRUE/FALSE, Excel errors, plain text for rich
+  text). It still does not add/remove rows, columns or sheets, change styles, or
+  change merged ranges; shared/array formulas and protected worksheets stay
+  read-only. A formula edit removes the stale cached value and sets
+  `fullCalcOnLoad` so Excel recalculates the next time it opens the workbook.
 - **Open in Data Console**: after saving, the workbook is opened through
   `dsh-data-console`'s authenticated `/api/data-console/open` route, and a
   `dsh-data-console:open` window event opens the panel and selects the dataset.
@@ -43,8 +51,9 @@ someone else produced.
 ## What it does not do
 
 - No structural editing: rows, columns, sheets, merges and styles are not
-  changed.
-- No formula editing, rich-text editing or date/boolean/error cell editing.
+  changed, in either mode.
+- No formula/array/shared-formula editing in Restricted mode; Unlimited mode
+  allows ordinary formula cells only (shared/array formulas stay read-only).
 - No `.xls`, `.xlsm`, encrypted or macro workbooks (use Excel/WPS or
   `office-xlsx` for those).
 - No charts, pivot tables, conditional formatting or data validation editing.
@@ -83,7 +92,10 @@ change needs a window refresh.
 2. Click a cell to select it, double-click or press **Enter** to edit; **Esc**
    cancels, **Enter** commits. The formula bar edits the selected cell.
 3. Click **保存** or press **Ctrl+S**. The diff panel lists the saved cells.
-4. Click **在数据台打开** to hand the saved file to Data Console. If
+4. If the workbook has formulas/dates/booleans/errors/rich text, click
+   **无限制 / Unlimited** to unlock those cells; switch back to **受限 /
+   Restricted** for the default safe mode.
+5. Click **在数据台打开** to hand the saved file to Data Console. If
    `dsh-data-console` is not installed, the panel says so instead of failing
    silently.
 
@@ -93,12 +105,17 @@ change needs a window refresh.
   read-only. Fill them in Excel first.
 - The grid shows up to 400 rows × 50 columns (16,000 cells); larger sheets are
   truncated with a notice.
-- Formula cells show the cached value or `=formula`; they are read-only.
-- Date cells are read-only (the sidecar does not guess date/number types).
-- Protected worksheets are read-only; unprotect them in Excel first.
+- Formula cells show the cached value or `=formula`; in Restricted mode they are
+  read-only, in Unlimited mode the formula text can be edited.
+- Date cells are read-only in Restricted mode; Unlimited mode accepts
+  `YYYY-MM-DD` (or with a time) and preserves the date style.
+- Rich text becomes plain text in Unlimited mode (the rich formatting of that
+  cell is flattened).
+- Shared/array formulas and protected worksheets are read-only in both modes.
 - Merged ranges: only the top-left cell is editable.
 - Formula cached values in Data Console can be stale after editing their input
-  cells; the handoff warns about this.
+  cells; the handoff warns about this and Unlimited formula edits mark the
+  workbook for recalculation.
 - Save As writes a copy; it does not switch the editor to the new file.
 
 ## Tests
@@ -117,7 +134,8 @@ save changes only the target cells and the target worksheet part.
 在 DSH 右侧边栏安全地修改 `.xlsx` 单元格的值：
 
 - 只改已存在的文本/数字单元格；工作表、公式、样式、合并、图表、透视表等结构一律不动；
-- 公式、富文本、日期、布尔、错误值、合并区域非左上角一律只读；
+- 默认「受限」：公式、日期、布尔、错误值、富文本、合并区域非左上角一律只读；
+- 点击「无限制」可编辑普通公式、日期、布尔、错误值和富文本；仍不能增删行列/工作表、改样式或改合并区域，共享/数组公式和保护表仍只读；
 - 保存带内容哈希版本守卫、原子写回和修改前后 diff；
 - 另存为可把当前修改写到新副本，原文件保持不变；Windows 上使用原生保存对话框，不可用时回退到路径输入；
 - 工作簿含公式时显示重算提示：数据台读取缓存值，修改输入后请先在 Excel 中重算；

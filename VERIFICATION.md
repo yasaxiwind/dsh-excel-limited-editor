@@ -6,7 +6,7 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
 
 | Check | Command | Result |
 |---|---|---|
-| Python sidecar suite | `python -m pytest tests -p no:cacheprovider` | 21 passed (15 contract + 6 compatibility) |
+| Python sidecar suite | `python -m pytest tests -p no:cacheprovider` | 27 passed (contract + compatibility + unlimited mode) |
 | Host route/unit tests | `node --test tests/host/*.test.mjs` | 10 passed |
 | Package verification | `node scripts/verify-package.mjs` | ok — 15 packed files, version 0.1.0 |
 | Tarball contents | `npm pack --dry-run --json` | matches the allowlist; no tests, caches or tarballs |
@@ -23,7 +23,11 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
 - Clicking **在数据台打开** opened `dsh-data-console` with the `excel-demo`
   dataset and its column profile; the formula-cache warning was shown because
   the workbook has formulas.
-- A formula cell could not be edited; the reason was shown in the formula bar.
+- A formula cell could not be edited in Restricted mode; the reason was shown in
+  the formula bar.
+- Switching to Unlimited exposed the formula editor. `D3` changed from
+  `=B3*C3` to `=B3*C3*2`, saved successfully, and the file read back with the
+  new formula plus `calcPr fullCalcOnLoad="1"` in `xl/workbook.xml`.
 - The formula warning banner was visible under the toolbar for the demo
   workbook; the Data Console handoff notice repeated the cached-value warning.
 - Save As fallback: with the native-dialog route forced to
@@ -40,10 +44,11 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
 
 ## Known limits
 
-- Only existing text/number cells are editable; empty cells, formulas, rich
-  text, dates, booleans, errors, protected worksheets and merged non-anchor
-  cells are read-only.
+- Only existing cells are editable; empty cells, merged non-anchor cells and
+  protected worksheets stay read-only. Restricted mode keeps formulas, dates,
+  booleans, errors and rich text read-only; Unlimited mode opens ordinary
+  formula/date/boolean/error/rich-text cells but not shared/array formulas.
 - The grid shows up to 400 rows × 50 columns.
 - Data Console reads cached formula results; the handoff warns when the workbook
-  contains formulas.
+  contains formulas, and Unlimited formula edits set `fullCalcOnLoad`.
 - Save As writes a copy and leaves the editor on the original workbook.

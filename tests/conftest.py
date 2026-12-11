@@ -37,6 +37,10 @@ def save_edits(path, edits):
     return run_cli('save', path, json.dumps({'edits': edits}))
 
 
+def save_edits_mode(path, edits, mode):
+    return run_cli('save', path, json.dumps({'edits': edits, 'mode': mode}))
+
+
 def save_as(path, target, edits, overwrite=False):
     return run_cli('save-as', path, json.dumps({
         'target': str(target),

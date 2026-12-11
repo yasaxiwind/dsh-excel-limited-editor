@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     const FILE_PREFIX = 'dsh-resource://file/';
     const DATA_CONSOLE_OPEN = '/api/data-console/open';
     const DATA_CONSOLE_EVENT = 'dsh-data-console:open';
+    const UNRESTRICTED_KINDS = new Set(['formula', 'date', 'boolean', 'error']);
 
     const ZH = {
       'renderer.title': 'XLSX 受限编辑',
@@ -26,6 +27,10 @@ window.__ModuleLoader__.load({
       'action.save': '保存',
       'action.saveAs': '另存为',
       'action.openDataConsole': '在数据台打开',
+      'mode.restricted': '受限',
+      'mode.unrestricted': '无限制',
+      'status.modeRestrictedHint': '受限模式：公式、日期、布尔、错误和富文本只读；只改文本/数字单元格。',
+      'status.modeUnrestrictedHint': '无限制模式：可编辑公式、日期、布尔、错误和富文本；仍不能增删行列、改样式或改合并区域。',
       'saveAs.title': '另存为副本',
       'saveAs.hint': '目标路径：相对原文件目录，或绝对路径；不会修改原文件。',
       'saveAs.suffix': '副本',
@@ -41,7 +46,7 @@ window.__ModuleLoader__.load({
       'status.saveFirst': '请先保存，再在数据台打开。',
       'status.formulaWarning': '工作簿含公式；数据台读取的是上次保存的缓存值，公式依赖本次修改时请先在 Excel 中重算。',
       'formula.banner': '工作簿含公式：数据台读取缓存值；修改输入单元格后，请先在 Excel 中重算并保存。',
-      'footer.stats': '可编辑 {editable} / 共 {cells} 个单元格 · 只改值，不改工作表、公式、样式和合并区域',
+      'footer.stats': '可编辑 {editable} / 共 {cells} 个单元格 · 只改值，不改工作表、样式和合并区域',
       'diff.title': '本次保存的改动',
       'label.cell': '{ref}',
       'empty.text': '（空）',
@@ -56,6 +61,12 @@ window.__ModuleLoader__.load({
       'error.date-cell': '日期单元格是只读的；请先在 Excel 中改成文本或数字。',
       'error.unsupported-type': '这个单元格的类型暂不支持编辑。',
       'error.sheet-protected': '工作表被保护；请先在 Excel 中取消保护。',
+      'error.shared-formula': '共享/数组公式单元格是只读的；请先在 Excel 中拆分公式。',
+      'error.unrestricted-only': '这个单元格需要在「无限制」模式下编辑。',
+      'error.invalid-date': '日期格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM:SS。',
+      'error.invalid-boolean': '布尔单元格只接受 TRUE/FALSE 或 1/0。',
+      'error.invalid-error': '错误单元格只接受 Excel 错误值，如 #DIV/0!。',
+      'error.invalid-formula': '公式不能为空。',
       'error.empty-cell': '空单元格不在此编辑器的范围内；请先在 Excel 中填入。',
       'error.invalid-number': '这个单元格是数字类型，请输入有效数字。',
       'error.control-character': '文字里不能包含控制字符。',
@@ -78,6 +89,7 @@ window.__ModuleLoader__.load({
       'reason.date-cell': '日期单元格',
       'reason.unsupported-type': '暂不支持的类型',
       'reason.sheet-protected': '工作表受保护',
+      'reason.shared-formula': '共享/数组公式',
       'reason.empty-cell': '空单元格',
       'saveAs.suffix': '副本',
     };
@@ -88,6 +100,10 @@ window.__ModuleLoader__.load({
       'action.save': 'Save',
       'action.saveAs': 'Save As',
       'action.openDataConsole': 'Open in Data Console',
+      'mode.restricted': 'Restricted',
+      'mode.unrestricted': 'Unlimited',
+      'status.modeRestrictedHint': 'Restricted mode: formulas, dates, booleans, errors and rich text are read-only; only text/number cells change.',
+      'status.modeUnrestrictedHint': 'Unlimited mode: formulas, dates, booleans, errors and rich text become editable; rows, columns, styles and merges still cannot change.',
       'saveAs.title': 'Save a copy as',
       'saveAs.hint': 'Target path: relative to the source folder, or absolute; the original is not modified.',
       'saveAs.suffix': 'copy',
@@ -103,7 +119,7 @@ window.__ModuleLoader__.load({
       'status.saveFirst': 'Save the workbook before opening it in Data Console.',
       'status.formulaWarning': 'This workbook has formulas. Data Console reads the cached results from the last save; recalculate in Excel first if a formula depends on your edits.',
       'formula.banner': 'This workbook has formulas: Data Console reads cached results. Recalculate and save in Excel after changing an input cell.',
-      'footer.stats': 'Editable {editable} / {cells} cells · values only; sheets, formulas, styles and merges stay untouched',
+      'footer.stats': 'Editable {editable} / {cells} cells · values only; sheets, styles and merges stay untouched',
       'diff.title': 'Saved changes',
       'label.cell': '{ref}',
       'empty.text': '(empty)',
@@ -118,6 +134,12 @@ window.__ModuleLoader__.load({
       'error.date-cell': 'Date cells are read-only; convert them to text or a number in Excel first.',
       'error.unsupported-type': 'This cell type is not editable yet.',
       'error.sheet-protected': 'The worksheet is protected; unprotect it in Excel first.',
+      'error.shared-formula': 'Shared/array formula cells are read-only; split the formula in Excel first.',
+      'error.unrestricted-only': 'This cell needs Unlimited mode.',
+      'error.invalid-date': 'Use YYYY-MM-DD or YYYY-MM-DD HH:MM:SS.',
+      'error.invalid-boolean': 'Boolean cells accept TRUE/FALSE or 1/0.',
+      'error.invalid-error': 'Error cells accept an Excel error such as #DIV/0!.',
+      'error.invalid-formula': 'A formula cannot be empty.',
       'error.empty-cell': 'Empty cells are outside this editor; fill them in Excel first.',
       'error.invalid-number': 'This cell is numeric; enter a valid number.',
       'error.control-character': 'Text cannot contain control characters.',
@@ -140,6 +162,7 @@ window.__ModuleLoader__.load({
       'reason.date-cell': 'date cell',
       'reason.unsupported-type': 'unsupported type',
       'reason.sheet-protected': 'protected worksheet',
+      'reason.shared-formula': 'shared/array formula',
       'reason.empty-cell': 'empty cell',
       'saveAs.suffix': 'copy',
     };
@@ -305,6 +328,22 @@ window.__ModuleLoader__.load({
         padding: '6px 10px', fontSize: 12, background: 'rgba(201,138,0,0.14)',
         borderBottom: '1px solid rgba(201,138,0,0.35)', flex: '0 0 auto',
       },
+      modeBanner: {
+        padding: '6px 10px', fontSize: 12, background: 'rgba(64,128,255,0.10)',
+        borderBottom: '1px solid rgba(64,128,255,0.3)', flex: '0 0 auto',
+      },
+      segmented: {
+        display: 'flex', border: '1px solid rgba(127,127,127,0.35)', borderRadius: 6,
+        overflow: 'hidden', flex: '0 0 auto',
+      },
+      segment: {
+        background: 'transparent', color: 'inherit', border: 0, padding: '3px 9px',
+        fontSize: 12, cursor: 'pointer', opacity: 0.7,
+      },
+      segmentActive: {
+        background: 'rgba(127,127,127,0.2)', color: 'inherit', border: 0, padding: '3px 9px',
+        fontSize: 12, cursor: 'pointer', fontWeight: 600,
+      },
       saveAs: {
         padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6,
         borderBottom: '1px solid rgba(127,127,127,0.25)', flex: '0 0 auto',
@@ -342,6 +381,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false);
       const [lastDiff, setLastDiff] = useState(null);
       const [saveAs, setSaveAs] = useState(null);
+      const [mode, setMode] = useState('restricted');
 
       const contentRef = useRef(content);
       contentRef.current = content;
@@ -352,6 +392,20 @@ window.__ModuleLoader__.load({
 
       const sheet = workbook && workbook.sheets[sheetIndex] ? workbook.sheets[sheetIndex] : null;
       const dirtyCount = Object.keys(edits).length;
+
+      const canEdit = useCallback(cell => Boolean(cell && (cell.editable
+        || (mode === 'unrestricted' && cell.unrestricted))), [mode]);
+
+      const kindOf = useCallback(cell => (cell && cell.type ? cell.type
+        : (cell && cell.kind === 'number' ? 'number' : 'text')), []);
+
+      const inputValueOf = useCallback(cell => {
+        if (!cell) return '';
+        const edit = edits[cellKey(sheet ? sheet.name : '', cell.ref)];
+        if (edit) return edit.text;
+        if (typeof cell.editText === 'string') return cell.editText;
+        return cell.text;
+      }, [edits, sheet]);
 
       const load = useCallback(async () => {
         const current = targetRef.current;
@@ -375,6 +429,7 @@ window.__ModuleLoader__.load({
           setEditing(null);
           setFormulaValue('');
           setSaveAs(null);
+          setMode('restricted');
           if (owner && owner.kind === 'renderer' && reported.current.revision !== owner.revision) {
             reported.current = { revision: owner.revision, ended: true };
             owner.loaded(result.version);
@@ -426,67 +481,83 @@ window.__ModuleLoader__.load({
         return found.rows[row][column] || null;
       }, [workbook]);
 
-      const valueOf = useCallback(cell => {
-        if (!cell) return '';
-        const edit = edits[cellKey(sheet ? sheet.name : '', cell.ref)];
-        return edit ? edit.text : cell.text;
-      }, [edits, sheet]);
-
       const selectCell = useCallback((row, column) => {
         if (!sheet) return;
         const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
         if (!cell) return;
         setSelected({ row, column, ref: cell.ref });
-        const edit = edits[cellKey(sheet.name, cell.ref)];
-        setFormulaValue(edit ? edit.text : cell.text);
-      }, [edits, sheet]);
+        setFormulaValue(inputValueOf(cell));
+      }, [inputValueOf, sheet]);
+
+      const validateValue = useCallback((cell, value) => {
+        const kind = kindOf(cell);
+        const trimmed = value.trim();
+        if (kind === 'number' && trimmed !== '') {
+          const number = Number(trimmed);
+          if (!Number.isFinite(number)) return { code: 'invalid-number', message: translate('error.invalid-number') };
+        }
+        if (kind === 'date' && trimmed !== ''
+          && !/^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/u.test(trimmed)) {
+          return { code: 'invalid-date', message: translate('error.invalid-date') };
+        }
+        if (kind === 'boolean' && !/^(true|false|1|0)$/iu.test(trimmed)) {
+          return { code: 'invalid-boolean', message: translate('error.invalid-boolean') };
+        }
+        if (kind === 'error' && !/^#[A-Z0-9_/!?]+$/iu.test(trimmed)) {
+          return { code: 'invalid-error', message: translate('error.invalid-error') };
+        }
+        if (kind === 'formula' && trimmed.replace(/^=/u, '').trim() === '') {
+          return { code: 'invalid-formula', message: translate('error.invalid-formula') };
+        }
+        return null;
+      }, [kindOf]);
 
       const commitEdit = useCallback((cell, value) => {
         if (!cell || !sheet) return;
         const editKey = cellKey(sheet.name, cell.ref);
         const next = { ...editsRef.current };
-        if (value === cell.text) delete next[editKey];
-        else next[editKey] = { sheet: sheet.name, ref: cell.ref, text: value, kind: cell.kind };
+        if (value === inputValueOf(cell)) delete next[editKey];
+        else next[editKey] = { sheet: sheet.name, ref: cell.ref, text: value, kind: kindOf(cell) };
         editsRef.current = next;
         setEdits(next);
-      }, [sheet]);
+      }, [inputValueOf, kindOf, sheet]);
 
       const beginEdit = useCallback((row, column) => {
         if (!sheet) return;
         const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
         if (!cell) return;
-        if (!cell.editable) {
+        if (!canEdit(cell)) {
           setNotice(reasonText(cell.reason) || translate('reason.empty-cell'));
           return;
         }
         const editKey = cellKey(sheet.name, cell.ref);
         const edit = edits[editKey];
         setSelected({ row, column, ref: cell.ref });
-        setEditing({ row, column, ref: cell.ref, value: edit ? edit.text : cell.text });
-        setFormulaValue(edit ? edit.text : cell.text);
-      }, [edits, sheet]);
+        setEditing({ row, column, ref: cell.ref, value: edit ? edit.text : inputValueOf(cell) });
+        setFormulaValue(edit ? edit.text : inputValueOf(cell));
+      }, [canEdit, edits, inputValueOf, sheet]);
 
       const finishEdit = useCallback((commit) => {
         const active = editing;
         if (!active || !sheet) return;
-        setEditing(null);
+        const cell = sheet.rows[active.row] ? sheet.rows[active.row][active.column] : null;
         if (!commit) {
-          const cell = sheet.rows[active.row] ? sheet.rows[active.row][active.column] : null;
-          if (cell) setFormulaValue(valueOf(cell));
+          setEditing(null);
+          if (cell) setFormulaValue(inputValueOf(cell));
           return;
         }
-        const cell = sheet.rows[active.row] ? sheet.rows[active.row][active.column] : null;
-        if (!cell) return;
-        if (cell.kind === 'number' && active.value.trim() !== '') {
-          const number = Number(active.value);
-          if (!Number.isFinite(number)) {
-            setError({ code: 'invalid-number', message: translate('error.invalid-number') });
+        if (cell) {
+          const failure = validateValue(cell, active.value);
+          if (failure !== null) {
+            setError(failure);
             return;
           }
         }
+        setEditing(null);
+        if (!cell) return;
         commitEdit(cell, active.value);
         setFormulaValue(active.value);
-      }, [commitEdit, editing, sheet, valueOf]);
+      }, [commitEdit, editing, inputValueOf, sheet, validateValue]);
 
       const save = useCallback(async () => {
         if (!workbook || dirtyCount === 0) return;
@@ -494,6 +565,7 @@ window.__ModuleLoader__.load({
         if (!current) return;
         const pending = Object.values(editsRef.current).filter(edit => edit && edit.sheet && edit.ref);
         if (pending.length === 0) return;
+        const saveMode = pending.some(edit => UNRESTRICTED_KINDS.has(edit.kind)) ? 'unrestricted' : 'restricted';
         setBusy(true);
         setError(null);
         setNotice(null);
@@ -502,6 +574,7 @@ window.__ModuleLoader__.load({
             sessionId: current.sessionId,
             path: current.path,
             expectedVersion: version,
+            mode: saveMode,
             edits: pending.map(edit => ({ sheet: edit.sheet, ref: edit.ref, text: edit.text, kind: edit.kind })),
           });
           setVersion(result.version);
@@ -521,7 +594,7 @@ window.__ModuleLoader__.load({
                 return {
                   ...item,
                   rows: item.rows.map(line => line.map(cell => (cell && updates.has(cell.ref)
-                    ? { ...cell, text: updates.get(cell.ref), raw: updates.get(cell.ref) }
+                    ? { ...cell, text: updates.get(cell.ref), raw: updates.get(cell.ref), editText: updates.get(cell.ref) }
                     : cell))),
                 };
               }),
@@ -559,6 +632,7 @@ window.__ModuleLoader__.load({
         const current = targetRef.current;
         if (!current || !workbook) return;
         const pending = Object.values(editsRef.current).filter(edit => edit && edit.sheet && edit.ref);
+        const saveMode = pending.some(edit => UNRESTRICTED_KINDS.has(edit.kind)) ? 'unrestricted' : 'restricted';
         setBusy(true);
         setError(null);
         setNotice(null);
@@ -569,6 +643,7 @@ window.__ModuleLoader__.load({
             expectedVersion: version,
             targetPath,
             overwrite: confirmed === true,
+            mode: saveMode,
             edits: pending.map(edit => ({ sheet: edit.sheet, ref: edit.ref, text: edit.text, kind: edit.kind })),
           });
           const sent = new Map(pending.map(edit => [cellKey(edit.sheet, edit.ref), edit.text]));
@@ -720,7 +795,7 @@ window.__ModuleLoader__.load({
             const edit = cell ? edits[cellKey(sheet.name, cell.ref)] : null;
             const display = edit ? edit.text : (cell ? cell.text : '');
             const cellStyle = { ...styles.cell };
-            if (cell && !cell.editable) Object.assign(cellStyle, styles.cellLocked);
+            if (cell && !canEdit(cell)) Object.assign(cellStyle, styles.cellLocked);
             if (cell && cell.style) {
               if (cell.style.fill) cellStyle.background = cell.style.fill;
               if (cell.style.bold) cellStyle.fontWeight = 600;
@@ -730,7 +805,7 @@ window.__ModuleLoader__.load({
             }
             if (edit) cellStyle.background = 'rgba(201,138,0,0.18)';
             if (selectedHere) Object.assign(cellStyle, styles.cellSelected);
-            const title = cell && !cell.editable ? reasonText(cell.reason) : '';
+            const title = cell && !canEdit(cell) ? reasonText(cell.reason) : '';
             cells.push(h('td', {
               key: `c${row}-${column}`,
               colSpan,
@@ -758,7 +833,7 @@ window.__ModuleLoader__.load({
       }
 
       const currentCell = selected && sheet && sheet.rows[selected.row] ? sheet.rows[selected.row][selected.column] : null;
-      const formulaDisabled = !currentCell || !currentCell.editable;
+      const formulaDisabled = !currentCell || !canEdit(currentCell);
 
       return h('div', { style: styles.root, onKeyDown: gridKeyDown },
         h('div', { style: styles.toolbar },
@@ -768,6 +843,17 @@ window.__ModuleLoader__.load({
               outside ? `${translate('status.outsideWorkspace')} · ` : '',
               busy ? translate('status.reading') : (dirtyCount > 0 ? translate('status.unsaved', { count: dirtyCount }) : translate('status.noChanges')))),
           h('div', { style: styles.actions },
+            h('div', { style: styles.segmented },
+              h('button', {
+                type: 'button',
+                style: mode === 'restricted' ? styles.segmentActive : styles.segment,
+                onClick: () => { setMode('restricted'); setEditing(null); setNotice(translate('status.modeRestrictedHint')); },
+              }, translate('mode.restricted')),
+              h('button', {
+                type: 'button',
+                style: mode === 'unrestricted' ? styles.segmentActive : styles.segment,
+                onClick: () => { setMode('unrestricted'); setEditing(null); setNotice(translate('status.modeUnrestrictedHint')); },
+              }, translate('mode.unrestricted'))),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void load(); } }, translate('action.refresh')),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void chooseSaveAs(); } }, translate('action.saveAs')),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void openInDataConsole(); } }, translate('action.openDataConsole')),
@@ -803,6 +889,9 @@ window.__ModuleLoader__.load({
         workbook && workbook.stats && workbook.stats.hasFormula
           ? h('div', { style: styles.formulaBanner }, translate('formula.banner'))
           : null,
+        mode === 'unrestricted'
+          ? h('div', { style: styles.modeBanner }, translate('status.modeUnrestrictedHint'))
+          : null,
         workbook ? h('div', { style: styles.tabs },
           workbook.sheets.map((item, index) => h('button', {
             key: item.name,
@@ -821,17 +910,17 @@ window.__ModuleLoader__.load({
             style: styles.formulaInput,
             value: formulaValue,
             disabled: formulaDisabled,
-            placeholder: currentCell && !currentCell.editable ? reasonText(currentCell.reason) : '',
+            placeholder: currentCell && !canEdit(currentCell) ? reasonText(currentCell.reason) : '',
             onChange: event => setFormulaValue(event.target.value),
             onKeyDown: event => {
               if (event.key !== 'Enter' || !currentCell) return;
               event.preventDefault();
-              const next = { ...editsRef.current };
-              const editKey = cellKey(sheet.name, currentCell.ref);
-              if (formulaValue === currentCell.text) delete next[editKey];
-              else next[editKey] = { sheet: sheet.name, ref: currentCell.ref, text: formulaValue, kind: currentCell.kind };
-              editsRef.current = next;
-              setEdits(next);
+              const failure = validateValue(currentCell, formulaValue);
+              if (failure !== null) {
+                setError(failure);
+                return;
+              }
+              commitEdit(currentCell, formulaValue);
             },
           })) : null,
         busy && !workbook ? h('div', { style: styles.loading }, translate('status.reading')) : null,
@@ -843,7 +932,12 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.diffTitle }, translate('diff.title')),
           diffNodes) : null,
         workbook ? h('div', { style: styles.footer },
-          translate('footer.stats', { editable: workbook.stats?.editable ?? 0, cells: workbook.stats?.cells ?? 0 })) : null);
+          translate('footer.stats', {
+            editable: workbook.sheets.reduce((total, item) => total + item.rows.reduce(
+              (lineTotal, line) => lineTotal + line.reduce(
+                (cellTotal, cell) => cellTotal + (cell && canEdit(cell) ? 1 : 0), 0), 0), 0),
+            cells: workbook.stats?.cells ?? 0,
+          })) : null);
     }
 
     return {

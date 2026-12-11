@@ -312,12 +312,16 @@ def _cell_from_element(cell, shared, styles, merged_anchor: bool):
     type_name = cell.get('t')
     raw = value_element.text if value_element is not None else None
     formula = formula_element.text if formula_element is not None else None
+    shared_formula = formula_element is not None and formula_element.get('t') in ('shared', 'array')
     rich = False
-    kind = 'text'
+    value_type = 'text'
     text = ''
+    edit_text = ''
     if formula_element is not None:
-        kind = 'formula'
-        text = raw if raw is not None else ('=' + (formula or ''))
+        value_type = 'formula'
+        formula_text = formula or ''
+        text = raw if raw is not None else ('=' + formula_text)
+        edit_text = '=' + formula_text
     elif type_name == 's':
         try:
             shared_item = shared[int(raw)]
@@ -325,60 +329,79 @@ def _cell_from_element(cell, shared, styles, merged_anchor: bool):
             shared_item = {'text': '', 'rich': False}
         text = shared_item['text']
         rich = shared_item['rich']
-        kind = 'text'
+        value_type = 'text'
+        edit_text = text
     elif type_name == 'inlineStr':
         rich = inline_element is not None and inline_element.find('m:r', NS) is not None
         text = _text_of(inline_element) if inline_element is not None else ''
-        kind = 'text'
+        value_type = 'text'
+        edit_text = text
     elif type_name == 'str':
         text = raw or ''
-        kind = 'text'
+        value_type = 'text'
+        edit_text = text
     elif type_name == 'b':
         text = 'TRUE' if raw == '1' else 'FALSE'
-        kind = 'bool'
+        value_type = 'boolean'
+        edit_text = text
     elif type_name == 'e':
         text = raw or ''
-        kind = 'error'
+        value_type = 'error'
+        edit_text = text
     elif type_name == 'd':
         text = raw or ''
-        kind = 'date'
+        value_type = 'date'
+        edit_text = text
     else:
         text = raw or ''
-        kind = 'number' if raw is not None else 'blank'
+        value_type = 'number' if raw is not None else 'blank'
+        edit_text = text
     try:
         style = styles[int(cell.get('s', '0'))]
     except (TypeError, ValueError, IndexError):
         style = styles[0]
     display = text
-    if kind == 'number' and style.get('date'):
+    if value_type == 'number' and style.get('date'):
+        value_type = 'date'
         display = _serial_to_iso(text)
+        edit_text = display
     reason = None
     editable = True
     if formula_element is not None:
         editable = False
-        reason = 'formula'
+        reason = 'shared-formula' if shared_formula else 'formula'
     elif rich:
         editable = False
         reason = 'rich-text'
-    elif kind in ('bool', 'error', 'date'):
-        editable = False
-        reason = 'unsupported-type'
-    elif kind == 'number' and style.get('date'):
+    elif value_type == 'date':
         editable = False
         reason = 'date-cell'
+    elif value_type in ('boolean', 'error'):
+        editable = False
+        reason = 'unsupported-type'
     elif not merged_anchor:
         editable = False
         reason = 'merged-cell'
+    unrestricted = (
+        merged_anchor
+        and not shared_formula
+        and not editable
+        and value_type in ('formula', 'date', 'boolean', 'error')
+    ) or (merged_anchor and rich)
     return {
         'ref': ref.upper(),
         'row': row,
         'col': column,
         'text': display,
         'raw': text,
-        'kind': 'number' if kind == 'number' else 'text',
+        'kind': 'number' if value_type == 'number' else 'text',
+        'type': value_type,
+        'editText': edit_text,
         'editable': editable,
+        'unrestricted': bool(unrestricted),
         'reason': reason,
         'formula': formula,
+        'sharedFormula': shared_formula,
         'style': style,
         'merged': False,
     }
@@ -464,6 +487,7 @@ def _read_sheet(archive, sheet, shared, styles):
                     continue
                 if protected:
                     described['editable'] = False
+                    described['unrestricted'] = False
                     described['reason'] = 'sheet-protected'
                 if merge is not None:
                     described['merge'] = merge['ref']
@@ -590,13 +614,32 @@ def _validate_text(text: str):
         raise EditError('control-character', 'cell text contains a control character')
 
 
-def _set_cell_value(cell, kind: str, text: str):
+def _iso_to_serial(text: str) -> str:
+    value = text.strip()
+    if value == '':
+        raise EditError('invalid-date', 'a date cell needs a YYYY-MM-DD value')
+    try:
+        moment = _datetime.datetime.fromisoformat(value)
+    except ValueError:
+        raise EditError('invalid-date', 'date "%s" is not YYYY-MM-DD or YYYY-MM-DD HH:MM:SS' % text)
+    base = _datetime.datetime(1899, 12, 30)
+    delta = moment - base
+    serial = delta.days + delta.seconds / 86400
+    return format(serial, '.15g')
+
+
+ERROR_VALUES = ('#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A',
+                '#GETTING_DATA', '#SPILL!', '#CALC!', '#BLOCKED!', '#CONNECT!')
+
+
+def _set_cell_value(cell, kind: str, text: str, mode: str):
     for tag in ('f', 'v', 'is'):
         child = cell.find('m:%s' % tag, NS)
         if child is not None:
             cell.remove(child)
     cell.attrib.pop('t', None)
-    if text == '':
+    value = text.strip() if kind in ('formula', 'date', 'boolean', 'error') else text
+    if value == '':
         return
     if kind == 'number':
         try:
@@ -605,7 +648,46 @@ def _set_cell_value(cell, kind: str, text: str):
             raise EditError('invalid-number', 'cell "%s" is numeric; enter a number' % (cell.get('r') or ''))
         if number != number or number in (float('inf'), float('-inf')):
             raise EditError('invalid-number', 'cell "%s" is numeric; enter a finite number' % (cell.get('r') or ''))
-        value = format(number, '.15g')
+        value_element = ET.SubElement(cell, _qn('v'))
+        value_element.text = format(number, '.15g')
+        return
+    if kind == 'formula':
+        if mode != 'unrestricted':
+            raise EditError('unrestricted-only', 'formula editing needs unlimited mode')
+        formula = value[1:] if value.startswith('=') else value
+        if formula.strip() == '':
+            raise EditError('invalid-formula', 'a formula cell needs a formula')
+        if CONTROL_RE.search(formula):
+            raise EditError('control-character', 'formula contains a control character')
+        formula_element = ET.SubElement(cell, _qn('f'))
+        formula_element.text = formula
+        return
+    if kind == 'date':
+        if mode != 'unrestricted':
+            raise EditError('unrestricted-only', 'date editing needs unlimited mode')
+        value_element = ET.SubElement(cell, _qn('v'))
+        value_element.text = _iso_to_serial(value)
+        return
+    if kind == 'boolean':
+        if mode != 'unrestricted':
+            raise EditError('unrestricted-only', 'boolean editing needs unlimited mode')
+        lowered = value.lower()
+        if lowered in ('true', '1'):
+            boolean = '1'
+        elif lowered in ('false', '0'):
+            boolean = '0'
+        else:
+            raise EditError('invalid-boolean', 'boolean cells accept TRUE/FALSE or 1/0')
+        cell.set('t', 'b')
+        value_element = ET.SubElement(cell, _qn('v'))
+        value_element.text = boolean
+        return
+    if kind == 'error':
+        if mode != 'unrestricted':
+            raise EditError('unrestricted-only', 'error editing needs unlimited mode')
+        if value not in ERROR_VALUES:
+            raise EditError('invalid-error', 'error cells accept an Excel error such as #DIV/0!')
+        cell.set('t', 'e')
         value_element = ET.SubElement(cell, _qn('v'))
         value_element.text = value
         return
@@ -618,7 +700,7 @@ def _set_cell_value(cell, kind: str, text: str):
     text_element.text = text
 
 
-def _apply_to_root(root, edits, shared, styles, sheet_name):
+def _apply_to_root(root, edits, shared, styles, sheet_name, mode):
     protection = root.find('m:sheetProtection', NS)
     if protection is not None and protection.get('sheet') in ('1', 'true'):
         raise EditError('sheet-protected', 'worksheet "%s" is protected; unprotect it in Excel first' % sheet_name)
@@ -641,17 +723,22 @@ def _apply_to_root(root, edits, shared, styles, sheet_name):
         merge = _merge_for(merges, row, column)
         if merge is not None and (merge['top'] != row or merge['left'] != column):
             raise EditError('merged-cell', 'cell %s is inside merged range %s' % (ref, merge['ref']))
-        if not described['editable']:
+        allowed = described['editable'] or (mode == 'unrestricted' and described.get('unrestricted'))
+        if not allowed:
             reason = described['reason'] or 'locked'
             raise EditError(reason, 'cell %s is read-only (%s)' % (ref, reason))
-        kind = edit.get('kind') or described['kind']
-        if kind not in ('text', 'number'):
-            kind = described['kind']
+        kind = edit.get('kind')
+        if kind not in ('text', 'number', 'formula', 'date', 'boolean', 'error'):
+            kind = described['type']
+        if kind in ('formula', 'date', 'boolean', 'error') and described['type'] != kind:
+            raise EditError('unsupported-type', 'cell %s cannot become a %s cell' % (ref, kind))
+        if kind in ('formula', 'date', 'boolean', 'error') and mode != 'unrestricted':
+            raise EditError('unrestricted-only', 'this cell type needs unlimited mode')
         text = edit.get('text')
         if not isinstance(text, str):
             raise EditError('bad-request', 'cell %s needs a text value' % ref)
         before = described['text']
-        _set_cell_value(cell, kind, text)
+        _set_cell_value(cell, kind, text, mode)
         after = text
         changed.append({'sheet': sheet_name, 'ref': described['ref'], 'before': before, 'after': after})
     return changed
@@ -687,17 +774,34 @@ def _rewrite_zip(source: str, changes: dict, target: str):
                 pass
 
 
-def _apply_edits(archive, edits):
+def _mark_full_calc(archive):
+    if 'xl/workbook.xml' not in archive.namelist():
+        return None
+    try:
+        root = ET.fromstring(archive.read('xl/workbook.xml'))
+    except ET.ParseError:
+        return None
+    calc = root.find('m:calcPr', NS)
+    if calc is None:
+        calc = ET.SubElement(root, _qn('calcPr'))
+    calc.set('fullCalcOnLoad', '1')
+    return ET.tostring(root, encoding='UTF-8', xml_declaration=True)
+
+
+def _apply_edits(archive, edits, mode):
     sheets, _active = _workbook_sheets(archive)
     shared = _load_shared_strings(archive)
     styles = _load_styles(archive)
     by_sheet = {}
+    formula_edit = False
     for edit in edits:
         if not isinstance(edit, dict):
             continue
         sheet_name = edit.get('sheet')
         if not isinstance(sheet_name, str) or sheet_name == '':
             raise EditError('bad-request', 'every edit needs a sheet name')
+        if edit.get('kind') == 'formula' and (edit.get('text') or '').strip() != '':
+            formula_edit = True
         by_sheet.setdefault(sheet_name, []).append(edit)
     changes = {}
     changed = []
@@ -708,33 +812,41 @@ def _apply_edits(archive, edits):
         if sheet['chartsheet']:
             raise EditError('unsupported-type', 'chart sheets are read-only')
         root = _sheet_root(archive, sheet)
-        changed.extend(_apply_to_root(root, sheet_edits, shared, styles, sheet_name))
+        changed.extend(_apply_to_root(root, sheet_edits, shared, styles, sheet_name, mode))
         changes[sheet['path']] = ET.tostring(root, encoding='UTF-8', xml_declaration=True)
+    if formula_edit:
+        workbook = _mark_full_calc(archive)
+        if workbook is not None:
+            changes['xl/workbook.xml'] = workbook
     return changes, changed
 
 
-def save_workbook(path: str, edits):
+def save_workbook(path: str, edits, mode='restricted'):
     if not isinstance(edits, list) or not edits:
         raise EditError('bad-request', 'no edits were provided')
+    if mode not in ('restricted', 'unrestricted'):
+        mode = 'restricted'
     archive = _open_zip(path)
     try:
-        changes, changed = _apply_edits(archive, edits)
+        changes, changed = _apply_edits(archive, edits, mode)
     finally:
         archive.close()
     _rewrite_zip(path, changes, path)
     return {'applied': [item['ref'] for item in changed], 'changed': changed}
 
 
-def save_as_workbook(path: str, target: str, edits, overwrite: bool):
+def save_as_workbook(path: str, target: str, edits, overwrite: bool, mode='restricted'):
     if not isinstance(target, str) or target == '':
         raise EditError('bad-request', 'a target path is required')
     if os.path.exists(target) and not overwrite:
         raise EditError('target-exists', 'the target file already exists')
     if os.path.abspath(target) == os.path.abspath(path):
         raise EditError('same-path', 'the target must differ from the source workbook')
+    if mode not in ('restricted', 'unrestricted'):
+        mode = 'restricted'
     archive = _open_zip(path)
     try:
-        changes, changed = _apply_edits(archive, edits)
+        changes, changed = _apply_edits(archive, edits, mode)
     finally:
         archive.close()
     _rewrite_zip(path, changes, target)
@@ -760,10 +872,10 @@ def main(argv):
         if command == 'read':
             result = read_workbook(path)
         elif command == 'save':
-            result = save_workbook(path, payload.get('edits', []))
+            result = save_workbook(path, payload.get('edits', []), payload.get('mode', 'restricted'))
         elif command == 'save-as':
             result = save_as_workbook(path, payload.get('target', ''), payload.get('edits', []),
-                                      payload.get('overwrite') is True)
+                                      payload.get('overwrite') is True, payload.get('mode', 'restricted'))
         else:
             raise EditError('bad-request', 'unknown command: %s' % command)
     except EditError as error:

@@ -9,8 +9,14 @@
 - 解析 `xl/workbook.xml`、`xl/_rels/workbook.xml.rels`、各 `xl/worksheets/sheetN.xml`、`xl/sharedStrings.xml`、`xl/styles.xml`；
 - 返回工作表、单元格值、基础样式（加粗、斜体、颜色、填充、对齐、数字格式）、合并区域、列宽、隐藏行列；
 - 单元格类型：共享字符串、内联字符串、数字、布尔、错误、日期（按样式识别）；
-- 只读原因：`formula`、`rich-text`、`date-cell`、`unsupported-type`、`merged-cell`、`sheet-protected`、`empty-cell`；
+- 只读原因：`formula`、`shared-formula`、`rich-text`、`date-cell`、`unsupported-type`、`merged-cell`、`sheet-protected`、`empty-cell`；
 - 网格最多显示 400 行 × 50 列（16,000 个单元格），超出部分截断并标记。
+
+## 两种模式
+
+- **受限（默认）**：只允许文本/数字；公式、日期、布尔、错误、富文本只读；保存请求带 `mode: "restricted"`。
+- **无限制**：可编辑普通公式（`=B3*C3*2`）、日期（ISO）、布尔（TRUE/FALSE/1/0）、Excel 错误值和富文本（压平成纯文本）；保存请求带 `mode: "unrestricted"`。仍不能增删行列/工作表、改样式、改合并区域；共享/数组公式、保护工作表仍只读。
+- 编辑公式时移除旧缓存值，并在 `xl/workbook.xml` 的 `calcPr` 上设置 `fullCalcOnLoad="1"`，让 Excel 下次打开时重算；数据台仍读取缓存值，因此保留重算提示。
 
 ## 写
 
