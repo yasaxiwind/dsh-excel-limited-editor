@@ -28,8 +28,8 @@
         "zh": "XLSX 受限编辑器"
       },
       "description": {
-        "en": "Edit cell values of an .xlsx in the right Sidebar; sheets, formulas, styles, merges and other parts stay untouched. Save with a version guard and open the result in dsh-data-console.",
-        "zh": "在右侧边栏直接修改 .xlsx 单元格的值；工作表、公式、样式、合并区域等结构一律不改。保存带版本守卫，并可直接交给 dsh-data-console 分析。"
+        "en": "Edit cell values of an .xlsx in the right Sidebar. Default restricted mode; optional unlimited mode for ordinary formulas, dates, booleans, errors and rich text. Saves are version-guarded and can open in dsh-data-console.",
+        "zh": "在右侧边栏修改 .xlsx 单元格的值。默认受限模式，可选无限制模式编辑普通公式、日期、布尔值、错误值和富文本。保存带版本守卫，可交给 dsh-data-console 分析。"
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlhMU1ggcmVzdHJpY3RlZCBlZGl0b3IiPgogIDxyZWN0IHg9IjciIHk9IjciIHdpZHRoPSI1MCIgaGVpZ2h0PSI1MCIgcng9IjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNzM0NiIgc3Ryb2tlLXdpZHRoPSIzLjIiLz4KICA8cGF0aCBkPSJNNyAyMmg1ME03IDM3aDUwTTIyIDd2NTBNMzcgN3Y1MCIgc3Ryb2tlPSIjMjE3MzQ2IiBzdHJva2Utd2lkdGg9IjIuNCIgb3BhY2l0eT0iMC43NSIvPgogIDxwYXRoIGQ9Ik0zOSA0OWwxMy0xMyA2IDYtMTMgMTMtNyAxeiIgZmlsbD0iIzIxNzM0NiIgb3BhY2l0eT0iMC45MiIvPgogIDxwYXRoIGQ9Ik01MiAzNmwzLjItMy4yYTMuMSAzLjEgMCAwIDEgNC40IDBsMS42IDEuNmEzLjEgMy4xIDAgMCAxIDAgNC40TDU4IDQyeiIgZmlsbD0iIzIxNzM0NiIvPgo8L3N2Zz4K",
       "author": "dsh-excel-limited-editor contributors",

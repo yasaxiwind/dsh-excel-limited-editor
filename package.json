@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": false,
   "type": "module",
-  "description": "Restricted XLSX cell editor for the DSH right sidebar: edit cell values only, keep the workbook structure, formulas and formatting, and hand the saved file to dsh-data-console.",
+  "description": "XLSX cell-value editor for the DSH right Sidebar: restricted by default, with an optional unlimited mode for ordinary formulas, dates, booleans, errors and rich text. Saves are version-guarded and can open in dsh-data-console.",
   "license": "MIT",
   "author": "dsh-excel-limited-editor contributors",
   "repository": {
