@@ -2,6 +2,13 @@
 
 Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
 
+## Release 0.1.0
+
+- npm: <https://www.npmjs.com/package/dsh-excel-limited-editor>
+- npm tarball SHA-1: `68d1ed17615614a18981fcf7764a8eb7167dd1a7`
+- npm tarball size: 46,835 bytes, 15 files
+- GitHub: <https://github.com/yasaxiwind/dsh-excel-limited-editor>
+
 ## Automated
 
 | Check | Command | Result |
