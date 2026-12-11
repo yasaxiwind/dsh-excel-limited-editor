@@ -584,7 +584,7 @@ window.__ModuleLoader__.load({
             const bySheet = new Map();
             for (const item of changed) {
               if (!bySheet.has(item.sheet)) bySheet.set(item.sheet, new Map());
-              bySheet.get(item.sheet).set(item.ref, item.after);
+              bySheet.get(item.sheet).set(item.ref, item);
             }
             return {
               ...previous,
@@ -593,9 +593,12 @@ window.__ModuleLoader__.load({
                 if (!updates) return item;
                 return {
                   ...item,
-                  rows: item.rows.map(line => line.map(cell => (cell && updates.has(cell.ref)
-                    ? { ...cell, text: updates.get(cell.ref), raw: updates.get(cell.ref), editText: updates.get(cell.ref) }
-                    : cell))),
+                  rows: item.rows.map(line => line.map(cell => {
+                    if (!cell || !updates.has(cell.ref)) return cell;
+                    const update = updates.get(cell.ref);
+                    const after = update.afterDisplay ?? update.after;
+                    return { ...cell, text: after, raw: update.after, editText: update.after };
+                  })),
                 };
               }),
             };
@@ -847,12 +850,12 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 style: mode === 'restricted' ? styles.segmentActive : styles.segment,
-                onClick: () => { setMode('restricted'); setEditing(null); setNotice(translate('status.modeRestrictedHint')); },
+                onClick: () => { setMode('restricted'); setEditing(null); },
               }, translate('mode.restricted')),
               h('button', {
                 type: 'button',
                 style: mode === 'unrestricted' ? styles.segmentActive : styles.segment,
-                onClick: () => { setMode('unrestricted'); setEditing(null); setNotice(translate('status.modeUnrestrictedHint')); },
+                onClick: () => { setMode('unrestricted'); setEditing(null); },
               }, translate('mode.unrestricted'))),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void load(); } }, translate('action.refresh')),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void chooseSaveAs(); } }, translate('action.saveAs')),

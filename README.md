@@ -33,6 +33,12 @@ someone else produced.
 - Shows a formula warning banner when the workbook contains formulas: Data
   Console reads cached results, so recalculate and save in Excel after changing
   an input cell.
+- Formula cells show Excel's cached value when the file has one. If a formula
+  has no cached value, the sidebar computes a display value for common
+  arithmetic, same-sheet/cross-sheet references, `SUM`, `AVERAGE`, `MIN`,
+  `MAX`, `ROUND`, `IF`, `COUNTA` and `DATE`; selecting the cell shows its
+  formula in the formula bar. Unsupported formulas display their formula text
+  as a safe fallback.
 - **Restricted / Unlimited mode**: the editor starts in Restricted mode, where
   formulas, dates, booleans, errors and rich text are read-only. The
   **无限制 / Unlimited** button unlocks those cells for editing (formula text
@@ -116,6 +122,9 @@ change needs a window refresh.
 - Formula cached values in Data Console can be stale after editing their input
   cells; the handoff warns about this and Unlimited formula edits mark the
   workbook for recalculation.
+- Formula display is a small evaluator, not an Excel calculation engine:
+  `SUMIF`, `VLOOKUP`, `INDEX/MATCH`, `LEFT`, `FIND`, `IFERROR` and other
+  functions without cached values fall back to showing the formula text.
 - Save As writes a copy; it does not switch the editor to the new file.
 
 ## Tests

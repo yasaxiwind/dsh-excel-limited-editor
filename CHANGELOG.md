@@ -20,6 +20,10 @@ All notable changes to this project are recorded here. Versions follow semver.
   still cannot change, and shared/array formulas plus protected sheets stay
   read-only. Formula edits clear the stale cached value and set
   `fullCalcOnLoad`.
+- Formula cells now show a calculated display value when the workbook has no
+  cached result: common arithmetic, same-sheet/cross-sheet references, SUM,
+  AVERAGE, MIN, MAX, ROUND, IF, COUNTA and DATE; selecting the cell shows the
+  formula in the formula bar. Unsupported functions fall back to formula text.
 - **Save As** writes the current edits to a copy, using the Windows native
   dialog when available and an inline path field otherwise; the original stays
   unchanged.

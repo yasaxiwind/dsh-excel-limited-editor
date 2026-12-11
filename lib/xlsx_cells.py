@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import datetime as _datetime
 import json
+import math
 import os
 import posixpath
 import re
@@ -313,6 +314,7 @@ def _cell_from_element(cell, shared, styles, merged_anchor: bool):
     raw = value_element.text if value_element is not None else None
     formula = formula_element.text if formula_element is not None else None
     shared_formula = formula_element is not None and formula_element.get('t') in ('shared', 'array')
+    cached_value = raw is not None and raw != ''
     rich = False
     value_type = 'text'
     text = ''
@@ -401,10 +403,538 @@ def _cell_from_element(cell, shared, styles, merged_anchor: bool):
         'unrestricted': bool(unrestricted),
         'reason': reason,
         'formula': formula,
+        'cached': bool(formula_element is not None and cached_value),
         'sharedFormula': shared_formula,
         'style': style,
         'merged': False,
     }
+
+
+class FormulaUnsupported(Exception):
+    """The display evaluator does not know this formula; show the formula text."""
+
+
+class FormulaError(Exception):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class _RangeValues:
+    def __init__(self, values):
+        self.values = values
+
+
+_FORMULA_REF_RE = re.compile(r'\$?([A-Za-z]{1,3})\$?([0-9]+)')
+_FORMULA_NUMBER_RE = re.compile(r'(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?')
+_FORMULA_IDENT_RE = re.compile(r'[^\W\d][\w.\\]*', re.UNICODE)
+_FORMULA_ERROR_RE = re.compile(r'#[A-Za-z0-9_/!?]+')
+
+
+def _formula_tokens(formula: str):
+    tokens = []
+    index = 0
+    length = len(formula)
+    while index < length:
+        char = formula[index]
+        if char.isspace():
+            index += 1
+            continue
+        if char == '"':
+            index += 1
+            text = []
+            while index < length:
+                if formula[index] == '"':
+                    if index + 1 < length and formula[index + 1] == '"':
+                        text.append('"')
+                        index += 2
+                        continue
+                    index += 1
+                    break
+                text.append(formula[index])
+                index += 1
+            else:
+                raise FormulaUnsupported('unterminated string')
+            tokens.append(('STRING', ''.join(text)))
+            continue
+        if char == "'":
+            index += 1
+            text = []
+            while index < length:
+                if formula[index] == "'":
+                    if index + 1 < length and formula[index + 1] == "'":
+                        text.append("'")
+                        index += 2
+                        continue
+                    index += 1
+                    break
+                text.append(formula[index])
+                index += 1
+            else:
+                raise FormulaUnsupported('unterminated sheet name')
+            if index >= length or formula[index] != '!':
+                raise FormulaUnsupported('quoted sheet name without !')
+            tokens.append(('SHEET', ''.join(text)))
+            continue
+        if char == '#':
+            match = _FORMULA_ERROR_RE.match(formula, index)
+            if match is None:
+                raise FormulaUnsupported('bad error literal')
+            tokens.append(('ERROR', match.group(0).upper()))
+            index = match.end()
+            continue
+        if char.isdigit() or char == '.':
+            match = _FORMULA_NUMBER_RE.match(formula, index)
+            if match is None:
+                raise FormulaUnsupported('bad number')
+            tokens.append(('NUMBER', float(match.group(0))))
+            index = match.end()
+            continue
+        if char in '+-*/^&%(),:<>!=':
+            two = formula[index:index + 2]
+            if two in ('<=', '>=', '<>'):
+                tokens.append(('OP', two))
+                index += 2
+            else:
+                tokens.append(('OP', char))
+                index += 1
+            continue
+        if char == '$' or char.isalpha():
+            match = _FORMULA_REF_RE.match(formula, index)
+            if match is not None:
+                after = match.end()
+                if after >= length or formula[after] != '(':
+                    tokens.append(('REF', match.group(0).replace('$', '').upper()))
+                    index = after
+                    continue
+            match = _FORMULA_IDENT_RE.match(formula, index)
+            if match is not None:
+                end = match.end()
+                if end < length and formula[end] == '!':
+                    tokens.append(('SHEET', match.group(0)))
+                    index = end
+                    continue
+                tokens.append(('IDENT', match.group(0).upper()))
+                index = end
+                continue
+            raise FormulaUnsupported('bad reference')
+        raise FormulaUnsupported('unsupported character %r' % char)
+    return tokens
+
+
+def _formula_number(value):
+    if isinstance(value, bool):
+        return 1.0 if value else 0.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    if value is None:
+        return 0.0
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            pass
+    raise FormulaError('#VALUE!')
+
+
+def _formula_text(value):
+    if value is None:
+        return ''
+    if isinstance(value, bool):
+        return 'TRUE' if value else 'FALSE'
+    if isinstance(value, (int, float)):
+        return format(float(value), '.15g')
+    return str(value)
+
+
+def _formula_truthy(value):
+    if isinstance(value, str):
+        return value.upper() in ('TRUE', '1')
+    return bool(_formula_number(value))
+
+
+def _formula_round(value, digits):
+    factor = 10 ** int(digits)
+    scaled = _formula_number(value) * factor
+    if scaled >= 0:
+        rounded = math.floor(scaled + 0.5)
+    else:
+        rounded = math.ceil(scaled - 0.5)
+    return rounded / factor
+
+
+def _formula_compare(left, right, operator):
+    if isinstance(left, str) or isinstance(right, str):
+        first = _formula_text(left).lower()
+        second = _formula_text(right).lower()
+        if operator == '=':
+            return first == second
+        if operator == '<>':
+            return first != second
+        return first < second if operator == '<' else first > second
+    first = _formula_number(left)
+    second = _formula_number(right)
+    if operator == '=':
+        return first == second
+    if operator == '<>':
+        return first != second
+    if operator == '<':
+        return first < second
+    if operator == '>':
+        return first > second
+    if operator == '<=':
+        return first <= second
+    return first >= second
+
+
+def _flatten_formula_args(args):
+    values = []
+    for arg in args:
+        if isinstance(arg, _RangeValues):
+            values.extend(arg.values)
+        else:
+            values.append(arg)
+    return values
+
+
+def _formula_numbers(values):
+    numbers = []
+    for value in values:
+        if value is None or isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            numbers.append(float(value))
+        elif isinstance(value, str):
+            try:
+                numbers.append(float(value))
+            except ValueError:
+                continue
+    return numbers
+
+
+def _formula_call(name, args):
+    upper = name.upper()
+    if upper == 'IF':
+        if len(args) < 2:
+            raise FormulaUnsupported('IF arity')
+        return args[1] if _formula_truthy(args[0]) else (args[2] if len(args) > 2 else False)
+    if upper == 'ROUND':
+        if len(args) != 2:
+            raise FormulaUnsupported('ROUND arity')
+        return _formula_round(args[0], _formula_number(args[1]))
+    if upper == 'ABS':
+        return abs(_formula_number(args[0]))
+    if upper in ('AND', 'OR', 'NOT'):
+        values = [_formula_truthy(value) for value in args]
+        if upper == 'AND':
+            return all(values)
+        if upper == 'OR':
+            return any(values)
+        return not values[0]
+    if upper == 'DATE':
+        if len(args) != 3:
+            raise FormulaUnsupported('DATE arity')
+        try:
+            moment = _datetime.datetime(int(_formula_number(args[0])), int(_formula_number(args[1])),
+                                        int(_formula_number(args[2])))
+        except ValueError:
+            raise FormulaError('#NUM!')
+        return (_formula_serial(moment))
+    values = _formula_numbers(_flatten_formula_args(args))
+    if upper == 'SUM':
+        return sum(values)
+    if upper == 'AVERAGE':
+        if not values:
+            raise FormulaError('#DIV/0!')
+        return sum(values) / len(values)
+    if upper == 'MIN':
+        return min(values) if values else 0
+    if upper == 'MAX':
+        return max(values) if values else 0
+    if upper == 'COUNT':
+        return float(len(values))
+    if upper == 'COUNTA':
+        return float(sum(1 for value in _flatten_formula_args(args) if value not in (None, '')))
+    raise FormulaUnsupported('function %s' % upper)
+
+
+class _FormulaParser:
+    def __init__(self, tokens, resolver):
+        self.tokens = tokens
+        self.resolver = resolver
+        self.index = 0
+
+    def peek(self):
+        return self.tokens[self.index] if self.index < len(self.tokens) else (None, None)
+
+    def take(self, kind=None, value=None):
+        token = self.peek()
+        if token[0] is None:
+            raise FormulaUnsupported('unexpected end')
+        if kind is not None and token[0] != kind:
+            raise FormulaUnsupported('expected %s' % kind)
+        if value is not None and token[1] != value:
+            raise FormulaUnsupported('expected %s' % value)
+        self.index += 1
+        return token
+
+    def match(self, kind, value):
+        token = self.peek()
+        if token[0] == kind and token[1] == value:
+            self.index += 1
+            return True
+        return False
+
+    def parse(self):
+        value = self.comparison()
+        if self.index != len(self.tokens):
+            raise FormulaUnsupported('trailing formula tokens')
+        return value
+
+    def comparison(self):
+        value = self.concat()
+        while self.peek()[0] == 'OP' and self.peek()[1] in ('=', '<>', '<', '>', '<=', '>='):
+            operator = self.take('OP')[1]
+            value = _formula_compare(value, self.concat(), operator)
+        return value
+
+    def concat(self):
+        value = self.additive()
+        while self.match('OP', '&'):
+            value = _formula_text(value) + _formula_text(self.additive())
+        return value
+
+    def additive(self):
+        value = self.multiplicative()
+        while self.peek()[0] == 'OP' and self.peek()[1] in ('+', '-'):
+            operator = self.take('OP')[1]
+            right = self.multiplicative()
+            value = _formula_number(value) + _formula_number(right) if operator == '+' else _formula_number(value) - _formula_number(right)
+        return value
+
+    def multiplicative(self):
+        value = self.power()
+        while self.peek()[0] == 'OP' and self.peek()[1] in ('*', '/'):
+            operator = self.take('OP')[1]
+            right = self.power()
+            if operator == '*':
+                value = _formula_number(value) * _formula_number(right)
+            else:
+                divisor = _formula_number(right)
+                if divisor == 0:
+                    raise FormulaError('#DIV/0!')
+                value = _formula_number(value) / divisor
+        return value
+
+    def power(self):
+        value = self.unary()
+        if self.match('OP', '^'):
+            value = _formula_number(value) ** _formula_number(self.power())
+        return value
+
+    def unary(self):
+        if self.match('OP', '+'):
+            return self.unary()
+        if self.match('OP', '-'):
+            return -_formula_number(self.unary())
+        value = self.primary()
+        while self.match('OP', '%'):
+            value = _formula_number(value) / 100
+        return value
+
+    def primary(self):
+        kind, value = self.peek()
+        if kind == 'NUMBER':
+            self.take('NUMBER')
+            return value
+        if kind == 'STRING':
+            self.take('STRING')
+            return value
+        if kind == 'ERROR':
+            self.take('ERROR')
+            raise FormulaError(value)
+        if kind == 'SHEET':
+            sheet_name = self.take('SHEET')[1]
+            self.take('OP', '!')
+            start = self.take('REF')[1]
+            if self.match('OP', ':'):
+                end = self.take('REF')[1]
+                return _RangeValues(self.resolver.range_values(start, end, sheet_name))
+            return self.resolver.value(start, sheet_name)
+        if kind == 'REF':
+            self.take('REF')
+            if self.match('OP', ':'):
+                end = self.take('REF')[1]
+                return _RangeValues(self.resolver.range_values(value, end))
+            return self.resolver.value(value)
+        if kind == 'IDENT':
+            name = self.take('IDENT')[1]
+            if name in ('TRUE', 'FALSE'):
+                return name == 'TRUE'
+            if not self.match('OP', '('):
+                raise FormulaUnsupported('name %s' % name)
+            args = []
+            if not self.match('OP', ')'):
+                while True:
+                    args.append(self.comparison())
+                    if self.match('OP', ')'):
+                        break
+                    self.take('OP', ',')
+            if name == 'IFERROR':
+                raise FormulaUnsupported('IFERROR needs lazy argument evaluation')
+            return _formula_call(name, args)
+        if self.match('OP', '('):
+            value = self.comparison()
+            self.take('OP', ')')
+            return value
+        raise FormulaUnsupported('unexpected token %r' % (value,))
+
+
+def _formula_serial(moment: _datetime.datetime):
+    base = _datetime.datetime(1899, 12, 30)
+    delta = moment - base
+    return delta.days + delta.seconds / 86400
+
+
+class _FormulaResolver:
+    def __init__(self, workbook, sheet_name, lookup, cache=None, active=None):
+        self.workbook = workbook
+        self.sheet_name = sheet_name
+        self.lookup = lookup
+        self.cache = cache if cache is not None else {}
+        self.active = active if active is not None else set()
+
+    def _target(self, sheet):
+        if sheet is None:
+            return self.sheet_name
+        return self.lookup.get(sheet.casefold(), sheet)
+
+    def value(self, ref: str, sheet=None):
+        ref = ref.replace('$', '').upper()
+        target = self._target(sheet)
+        key = (target.casefold(), ref)
+        if key in self.cache:
+            return self.cache[key]
+        if target not in self.workbook:
+            raise FormulaError('#REF!')
+        cells = self.workbook.get(target, {})
+        cell = cells.get(ref)
+        if cell is None:
+            return None
+        if cell.get('type') == 'formula':
+            raw = cell.get('raw')
+            if cell.get('cached') and raw is not None and raw != '':
+                return self._cached_value(cell, raw)
+            if key in self.active:
+                raise FormulaError('#CIRC!')
+            formula = cell.get('formula') or ''
+            if formula == '':
+                raise FormulaUnsupported('empty formula')
+            self.active.add(key)
+            try:
+                resolver = _FormulaResolver(self.workbook, target, self.lookup, self.cache, self.active)
+                value = _evaluate_formula(formula, resolver)
+            finally:
+                self.active.discard(key)
+            self.cache[key] = value
+            return value
+        value_type = cell.get('type')
+        raw = cell.get('raw')
+        if value_type in ('number', 'date'):
+            try:
+                return float(raw) if raw not in (None, '') else None
+            except (TypeError, ValueError):
+                return None
+        if value_type == 'boolean':
+            return raw == '1'
+        if value_type == 'error':
+            raise FormulaError(raw or '#VALUE!')
+        if value_type == 'text':
+            return raw or ''
+        return None
+
+    def range_values(self, start: str, end: str, sheet=None):
+        try:
+            first_row, first_col = _parse_ref(start)
+            last_row, last_col = _parse_ref(end)
+        except EditError:
+            raise FormulaUnsupported('bad range')
+        if first_row > last_row:
+            first_row, last_row = last_row, first_row
+        if first_col > last_col:
+            first_col, last_col = last_col, first_col
+        count = (last_row - first_row + 1) * (last_col - first_col + 1)
+        if count > 10000:
+            raise FormulaUnsupported('range too large')
+        values = []
+        for row in range(first_row, last_row + 1):
+            for column in range(first_col, last_col + 1):
+                ref = '%s%d' % (_column_letters(column), row + 1)
+                values.append(self.value(ref, sheet))
+        return values
+
+    def _cached_value(self, cell, raw):
+        style = cell.get('style') or {}
+        if style.get('date'):
+            try:
+                return float(raw)
+            except (TypeError, ValueError):
+                return raw
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return raw
+
+
+def _evaluate_formula(formula: str, resolver):
+    formula = formula.strip()
+    if formula.startswith('='):
+        formula = formula[1:]
+    tokens = _formula_tokens(formula)
+    return _FormulaParser(tokens, resolver).parse()
+
+
+def _display_formula_value(value, style):
+    if value is None:
+        return ''
+    if isinstance(value, bool):
+        return 'TRUE' if value else 'FALSE'
+    if isinstance(value, (int, float)):
+        if style.get('date'):
+            return _serial_to_iso(format(float(value), '.15g'))
+        return format(float(value), '.15g')
+    return str(value)
+
+
+def _fill_workbook_formulas(sheets):
+    workbook = {}
+    lookup = {}
+    for sheet in sheets:
+        cells = {}
+        for line in sheet.get('rows', []):
+            for cell in line:
+                if cell is not None:
+                    cells[cell['ref']] = cell
+        workbook[sheet['name']] = cells
+        lookup[sheet['name'].casefold()] = sheet['name']
+    cache = {}
+    active = set()
+    for sheet in sheets:
+        resolver = _FormulaResolver(workbook, sheet['name'], lookup, cache, active)
+        for line in sheet.get('rows', []):
+            for cell in line:
+                if cell is None or cell.get('type') != 'formula' or cell.get('cached'):
+                    continue
+                try:
+                    value = resolver.value(cell['ref'])
+                except FormulaError as error:
+                    cell['text'] = error.code
+                    cell['computed'] = True
+                    continue
+                except Exception:
+                    continue
+                cell['text'] = _display_formula_value(value, cell.get('style') or {})
+                cell['computed'] = True
 
 
 def _merge_map(root):
@@ -564,6 +1094,7 @@ def read_workbook(path: str):
                         editable += 1
                     else:
                         locked += 1
+        _fill_workbook_formulas(result_sheets)
         has_formula = any(
             cell and cell.get('formula') is not None
             for sheet in result_sheets for line in sheet['rows'] for cell in line
@@ -740,7 +1271,7 @@ def _apply_to_root(root, edits, shared, styles, sheet_name, mode):
         before = described['text']
         _set_cell_value(cell, kind, text, mode)
         after = text
-        changed.append({'sheet': sheet_name, 'ref': described['ref'], 'before': before, 'after': after})
+        changed.append({'sheet': sheet_name, 'ref': described['ref'], 'before': before, 'after': after, 'kind': kind})
     return changed
 
 
@@ -821,6 +1352,24 @@ def _apply_edits(archive, edits, mode):
     return changes, changed
 
 
+def _with_after_display(path, changed):
+    if not any(item.get('kind') in ('formula', 'date', 'boolean', 'error') for item in changed):
+        return changed
+    try:
+        reread = read_workbook(path)
+    except Exception:
+        return changed
+    displays = {}
+    for sheet in reread['workbook']['sheets']:
+        for line in sheet['rows']:
+            for cell in line:
+                if cell is not None:
+                    displays[(sheet['name'], cell['ref'])] = cell.get('text', '')
+    for item in changed:
+        item['afterDisplay'] = displays.get((item['sheet'], item['ref']), item['after'])
+    return changed
+
+
 def save_workbook(path: str, edits, mode='restricted'):
     if not isinstance(edits, list) or not edits:
         raise EditError('bad-request', 'no edits were provided')
@@ -832,6 +1381,7 @@ def save_workbook(path: str, edits, mode='restricted'):
     finally:
         archive.close()
     _rewrite_zip(path, changes, path)
+    changed = _with_after_display(path, changed)
     return {'applied': [item['ref'] for item in changed], 'changed': changed}
 
 
@@ -850,6 +1400,7 @@ def save_as_workbook(path: str, target: str, edits, overwrite: bool, mode='restr
     finally:
         archive.close()
     _rewrite_zip(path, changes, target)
+    changed = _with_after_display(target, changed)
     return {'target': target, 'applied': [item['ref'] for item in changed], 'changed': changed}
 
 

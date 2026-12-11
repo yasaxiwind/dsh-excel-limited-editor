@@ -6,7 +6,7 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
 
 | Check | Command | Result |
 |---|---|---|
-| Python sidecar suite | `python -m pytest tests -p no:cacheprovider` | 27 passed (contract + compatibility + unlimited mode) |
+| Python sidecar suite | `python -m pytest tests -p no:cacheprovider` | 30 passed (contract + compatibility + unlimited mode + formula display) |
 | Host route/unit tests | `node --test tests/host/*.test.mjs` | 10 passed |
 | Package verification | `node scripts/verify-package.mjs` | ok — 15 packed files, version 0.1.0 |
 | Tarball contents | `npm pack --dry-run --json` | matches the allowlist; no tests, caches or tarballs |
@@ -28,6 +28,12 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
 - Switching to Unlimited exposed the formula editor. `D3` changed from
   `=B3*C3` to `=B3*C3*2`, saved successfully, and the file read back with the
   new formula plus `calcPr fullCalcOnLoad="1"` in `xl/workbook.xml`.
+- In `excel-fixtures/05-large-grid.xlsx`, whose formulas have empty cached
+  values, `E2` displayed `5447.4192` while selecting it showed `=C2*D2` in the
+  formula bar. After editing it to `=C2*D2+1` and saving, the grid immediately
+  showed `5448.4192` without a reload.
+- Unlimited mode showed one blue mode banner, not the previous duplicate
+  notice + banner.
 - The formula warning banner was visible under the toolbar for the demo
   workbook; the Data Console handoff notice repeated the cached-value warning.
 - Save As fallback: with the native-dialog route forced to
