@@ -2,6 +2,33 @@
 
 All notable changes to this project are recorded here. Versions follow semver.
 
+## 0.5.0 — 2026-12-12
+
+### Added
+
+- **Non-contiguous selections**: hold Ctrl (or Cmd) while dragging, or while
+  clicking a row/column header, to add another block. Each block is shown as a
+  chip that can be activated or removed; clearing the selection removes all
+  blocks. Shift still extends only the active block.
+- Each block has its own **first row as column names** switch in the send
+  panel. In `separate` mode every block becomes its own Data Console dataset;
+  in `append` mode the blocks are concatenated in selection order after their
+  column names are validated.
+- Selection blocks carry the exact A1 range and the header flag in their source
+  metadata. Data Console can use this to refresh a selection or worktable from
+  the original workbook without re-sending it.
+- Sending several blocks dispatches all resulting dataset ids to Data Console;
+  the first dataset is selected and the rest appear in the dataset list.
+- Data Console worktable mapping, source removal/reordering and joins are
+  documented in the companion project; this editor only produces the blocks.
+
+### Compatibility
+
+- A single block still works with the previous single-range payload shape in
+  Data Console; the editor now sends the block form so multi-range sends use the
+  same code path.
+- The workbook is never modified by a send.
+
 ## 0.1.0 — 2026-12-11
 
 ### Added

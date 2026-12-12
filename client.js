@@ -33,6 +33,10 @@ window.__ModuleLoader__.load({
       'selection.none': '先拖选一块连续区域',
       'selection.size': '{range} · {rows} 行 × {cols} 列',
       'selection.all': '全选',
+      'selection.multi': '{count} 个区域',
+      'selection.clear': '清除选区',
+      'selection.remove': '移除这个区域',
+      'selection.activate': '切换到这个区域',
       'send.title': '发送选区到数据台',
       'send.header': '首行作为列名',
       'send.mode': '多选区处理方式',
@@ -123,6 +127,10 @@ window.__ModuleLoader__.load({
       'selection.none': 'Drag over a continuous range first',
       'selection.size': '{range} · {rows} rows × {cols} columns',
       'selection.all': 'Select all',
+      'selection.multi': '{count} ranges',
+      'selection.clear': 'Clear selection',
+      'selection.remove': 'Remove this range',
+      'selection.activate': 'Activate this range',
       'send.title': 'Send selection to Data Console',
       'send.header': 'Use first row as column names',
       'send.mode': 'Multi-selection handling',
@@ -350,6 +358,21 @@ window.__ModuleLoader__.load({
       cellSelected: { outline: '2px solid rgba(64,128,255,0.7)', outlineOffset: -2 },
       cellInRange: { background: 'rgba(64,128,255,0.14)' },
       headerSelected: { background: 'rgba(64,128,255,0.22)' },
+      chips: {
+        display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap',
+        padding: '6px 10px', borderBottom: '1px solid rgba(127,127,127,0.22)', flex: '0 0 auto',
+      },
+      chip: {
+        display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: 240,
+        padding: '2px 6px', borderRadius: 10, border: '1px solid rgba(64,128,255,0.35)',
+        background: 'rgba(64,128,255,0.10)', color: 'inherit', fontSize: 11, cursor: 'pointer',
+      },
+      chipActive: {
+        display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: 240,
+        padding: '2px 6px', borderRadius: 10, border: '1px solid rgba(64,128,255,0.8)',
+        background: 'rgba(64,128,255,0.22)', color: 'inherit', fontSize: 11, cursor: 'pointer', fontWeight: 600,
+      },
+      chipRemove: { border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 0, fontSize: 12 },
       sendPanel: {
         padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8,
         borderBottom: '1px solid rgba(64,128,255,0.35)', background: 'rgba(64,128,255,0.06)',
@@ -419,6 +442,7 @@ window.__ModuleLoader__.load({
       editsRef.current = edits;
       const [selected, setSelected] = useState(null);
       const [range, setRange] = useState(null);
+      const [extraRanges, setExtraRanges] = useState([]);
       const [dragging, setDragging] = useState(false);
       const [sendPanel, setSendPanel] = useState(null);
       const [editing, setEditing] = useState(null);
@@ -483,6 +507,7 @@ window.__ModuleLoader__.load({
           setSheetIndex(result.workbook.active || 0);
           setSelected(null);
           setRange(null);
+          setExtraRanges([]);
           setDragging(false);
           setSendPanel(null);
           setEditing(null);
@@ -552,6 +577,7 @@ window.__ModuleLoader__.load({
         const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
         if (!cell) return;
         setSelected({ row, column, ref: cell.ref });
+        if (!extend) setExtraRanges([]);
         setRange(current => {
           if (extend && current) return { ...current, focusRow: row, focusCol: column };
           return { anchorRow: row, anchorCol: column, focusRow: row, focusCol: column, mode: 'cells' };
@@ -559,10 +585,15 @@ window.__ModuleLoader__.load({
         setFormulaValue(inputValueOf(cell));
       }, [inputValueOf, sheet]);
 
-      const beginRange = useCallback((row, column, extend) => {
+      const beginRange = useCallback((row, column, extend, additive = false) => {
         if (!sheet) return;
         const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
         setDragging(true);
+        if (additive && !extend && range) {
+          setExtraRanges(current => [...current, range]);
+        } else if (!extend && !additive) {
+          setExtraRanges([]);
+        }
         setRange(current => {
           if (extend && current) return { ...current, focusRow: row, focusCol: column };
           return { anchorRow: row, anchorCol: column, focusRow: row, focusCol: column, mode: 'cells' };
@@ -574,7 +605,7 @@ window.__ModuleLoader__.load({
           setSelected(null);
           setFormulaValue('');
         }
-      }, [inputValueOf, sheet]);
+      }, [inputValueOf, range, sheet]);
 
       const extendRange = useCallback((row, column) => {
         if (!sheet) return;
@@ -592,17 +623,21 @@ window.__ModuleLoader__.load({
         }
       }, [inputValueOf, sheet]);
 
-      const selectRow = useCallback((row, extend = false) => {
+      const selectRow = useCallback((row, extend = false, additive = false) => {
         if (!sheet || row < 0 || row >= sheet.rowCount) return;
         const anchor = extend && range ? range.anchorRow : row;
+        if (additive && !extend && range) setExtraRanges(current => [...current, range]);
+        else if (!extend && !additive) setExtraRanges([]);
         setRange({ anchorRow: anchor, anchorCol: 0, focusRow: row, focusCol: sheet.colCount - 1, mode: 'rows' });
         setSelected({ row, column: 0, ref: `${columnName(0)}${row + 1}` });
         setFormulaValue('');
       }, [range, sheet]);
 
-      const selectColumn = useCallback((column, extend = false) => {
+      const selectColumn = useCallback((column, extend = false, additive = false) => {
         if (!sheet || column < 0 || column >= sheet.colCount) return;
         const anchor = extend && range ? range.anchorCol : column;
+        if (additive && !extend && range) setExtraRanges(current => [...current, range]);
+        else if (!extend && !additive) setExtraRanges([]);
         setRange({ anchorRow: 0, anchorCol: anchor, focusRow: sheet.rowCount - 1, focusCol: column, mode: 'cols' });
         setSelected({ row: 0, column, ref: `${columnName(column)}1` });
         setFormulaValue('');
@@ -611,9 +646,40 @@ window.__ModuleLoader__.load({
       const selectAll = useCallback(() => {
         if (!sheet) return;
         setRange({ anchorRow: 0, anchorCol: 0, focusRow: sheet.rowCount - 1, focusCol: sheet.colCount - 1, mode: 'all' });
+        setExtraRanges([]);
         setSelected(null);
         setFormulaValue('');
       }, [sheet]);
+
+      const activateRange = useCallback(index => {
+        const ranges = range ? [range, ...extraRanges] : extraRanges;
+        const target = ranges[index];
+        if (!target) return;
+        setRange(target);
+        setExtraRanges(ranges.filter((_item, itemIndex) => itemIndex !== index));
+        const bounds = rangeBoundsOf(target, sheet);
+        if (bounds) {
+          const cell = sheet && sheet.rows[bounds.top] ? sheet.rows[bounds.top][bounds.left] : null;
+          setSelected(cell ? { row: bounds.top, column: bounds.left, ref: cell.ref } : null);
+          setFormulaValue(cell ? inputValueOf(cell) : '');
+        }
+      }, [extraRanges, inputValueOf, range, rangeBoundsOf, sheet]);
+
+      const removeRange = useCallback(index => {
+        const ranges = (range ? [range, ...extraRanges] : extraRanges)
+          .filter((_item, itemIndex) => itemIndex !== index);
+        setRange(ranges[0] ?? null);
+        setExtraRanges(ranges.slice(1));
+        setSelected(null);
+        setFormulaValue('');
+      }, [extraRanges, range]);
+
+      const clearRanges = useCallback(() => {
+        setRange(null);
+        setExtraRanges([]);
+        setSelected(null);
+        setFormulaValue('');
+      }, []);
 
       const rangeLabelOf = useCallback(bounds => {
         if (!bounds) return translate('selection.none');
@@ -624,9 +690,17 @@ window.__ModuleLoader__.load({
         });
       }, []);
 
-      const buildSelection = useCallback(headerRow => {
-        const bounds = rangeBoundsOf(range, sheet);
-        if (!bounds || !sheet) return null;
+      const selectionLabel = useCallback(() => {
+        const ranges = range ? [range, ...extraRanges] : extraRanges;
+        if (ranges.length === 0) return translate('selection.none');
+        if (ranges.length === 1) return rangeLabelOf(rangeBoundsOf(ranges[0], sheet));
+        return translate('selection.multi', { count: ranges.length });
+      }, [extraRanges, range, rangeBoundsOf, rangeLabelOf, sheet]);
+
+      const buildSelection = useCallback(headers => {
+        const ranges = range ? [range, ...extraRanges] : extraRanges;
+        if (!sheet || ranges.length === 0) return null;
+        const headerAt = index => Array.isArray(headers) ? headers[index] === true : headers === true;
         const cellText = (row, column) => {
           const cell = sheet.rows[row] ? sheet.rows[row][column] : null;
           if (!cell) return '';
@@ -650,47 +724,63 @@ window.__ModuleLoader__.load({
           }
           return text;
         };
-        const used = new Set();
-        const columns = [];
-        for (let column = bounds.left; column <= bounds.right; column += 1) {
-          let name = headerRow ? cellText(bounds.top, column).trim() : '';
-          if (name === '') name = `列${column - bounds.left + 1}`;
-          name = name.slice(0, 200);
-          let unique = name;
-          let suffix = 2;
-          while (used.has(unique)) {
-            unique = `${name}_${suffix}`;
-            suffix += 1;
+        const blocks = [];
+        let totalRows = 0;
+        for (const [index, currentRange] of ranges.entries()) {
+          const bounds = rangeBoundsOf(currentRange, sheet);
+          if (!bounds) continue;
+          const headerRow = headerAt(index);
+          const used = new Set();
+          const columns = [];
+          for (let column = bounds.left; column <= bounds.right; column += 1) {
+            let name = headerRow ? cellText(bounds.top, column).trim() : '';
+            if (name === '') name = `列${column - bounds.left + 1}`;
+            name = name.slice(0, 200);
+            let unique = name;
+            let suffix = 2;
+            while (used.has(unique)) {
+              unique = `${name}_${suffix}`;
+              suffix += 1;
+            }
+            used.add(unique);
+            columns.push(unique);
           }
-          used.add(unique);
-          columns.push(unique);
+          const rows = [];
+          const first = bounds.top + (headerRow ? 1 : 0);
+          for (let row = first; row <= bounds.bottom; row += 1) {
+            const values = [];
+            for (let column = bounds.left; column <= bounds.right; column += 1) values.push(cellValue(row, column));
+            rows.push(values);
+          }
+          totalRows += rows.length;
+          blocks.push({
+            columns,
+            rows,
+            rangeLabel: rangeLabelOf(bounds),
+            a1: `${columnName(bounds.left)}${bounds.top + 1}:${columnName(bounds.right)}${bounds.bottom + 1}`,
+          });
         }
-        const rows = [];
-        const first = bounds.top + (headerRow ? 1 : 0);
-        for (let row = first; row <= bounds.bottom; row += 1) {
-          const values = [];
-          for (let column = bounds.left; column <= bounds.right; column += 1) values.push(cellValue(row, column));
-          rows.push(values);
-        }
-        return { columns, rows, bounds };
-      }, [edits, range, rangeBoundsOf, sheet]);
+        return blocks.length === 0 ? null : { blocks, totalRows };
+      }, [edits, extraRanges, range, rangeBoundsOf, rangeLabelOf, sheet]);
 
       const openSendPanel = useCallback(async () => {
-        if (!sheet || !range) {
+        const ranges = range ? [range, ...extraRanges] : extraRanges;
+        if (!sheet || ranges.length === 0) {
           setNotice(translate('send.noSelection'));
           return;
         }
-        const bounds = rangeBoundsOf(range, sheet);
         const current = targetRef.current;
         const fileName = current ? current.path.split(/[\\/]/u).pop() : 'selection';
-        const label = rangeLabelOf(bounds);
         setSendPanel({
           loading: true,
           sending: false,
           error: null,
-          header: bounds.rows > 1,
+          headers: ranges.map(item => {
+            const bounds = rangeBoundsOf(item, sheet);
+            return bounds ? bounds.rows > 1 : false;
+          }),
           mode: 'separate',
-          name: `${fileName} · ${sheet.name} · ${label}`.slice(0, 120),
+          name: `${fileName} · ${sheet.name} · ${selectionLabel()}`.slice(0, 120),
         });
         try {
           const response = await fetch('/api/data-console/settings', { credentials: 'same-origin' });
@@ -703,20 +793,19 @@ window.__ModuleLoader__.load({
         } finally {
           setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, loading: false }));
         }
-      }, [range, rangeBoundsOf, rangeLabelOf, sheet]);
+      }, [extraRanges, range, rangeBoundsOf, selectionLabel, sheet]);
 
       const sendSelection = useCallback(async () => {
         if (!sendPanel || sendPanel.loading || sendPanel.sending || !sheet) return;
-        const data = buildSelection(sendPanel.header);
+        const data = buildSelection(sendPanel.headers);
         if (data === null) return;
-        if (data.rows.length === 0) {
+        if (data.totalRows === 0) {
           setSendPanel(currentPanel => (currentPanel === null ? currentPanel : {
             ...currentPanel, error: { code: 'no-rows', message: translate('send.noRows') },
           }));
           return;
         }
         const current = targetRef.current;
-        const label = rangeLabelOf(data.bounds);
         setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, sending: true, error: null }));
         try {
           const response = await fetch('/api/data-console/selection', {
@@ -727,14 +816,18 @@ window.__ModuleLoader__.load({
               sessionId: current ? current.sessionId : null,
               name: sendPanel.name,
               mode: sendPanel.mode,
-              source: {
-                path: absolutePath || (current ? current.path : ''),
-                sheet: sheet.name,
-                range: label,
-                modified: dirtyCount > 0,
-              },
-              columns: data.columns,
-              rows: data.rows,
+              blocks: data.blocks.map((block, index) => ({
+                columns: block.columns,
+                rows: block.rows,
+                source: {
+                  path: absolutePath || (current ? current.path : ''),
+                  sheet: sheet.name,
+                  range: block.rangeLabel,
+                  a1: block.a1,
+                  header: sendPanel.headers[index] === true,
+                  modified: dirtyCount > 0,
+                },
+              })),
             }),
           });
           let body = null;
@@ -743,15 +836,21 @@ window.__ModuleLoader__.load({
             const code = body?.error?.code ?? (response.status === 404 ? 'data-console-missing' : 'selection-failed');
             throw Object.assign(new Error(body?.error?.message ?? `HTTP ${response.status}`), { code });
           }
+          const datasets = Array.isArray(body.datasets) ? body.datasets : (body.dataset ? [body.dataset] : []);
           window.dispatchEvent(new CustomEvent(DATA_CONSOLE_EVENT, {
-            detail: { sessionId: current ? current.sessionId : null, datasetId: body.dataset?.id ?? null, path: body.dataset?.path },
+            detail: {
+              sessionId: current ? current.sessionId : null,
+              datasetId: datasets[0]?.id ?? null,
+              datasetIds: datasets.map(dataset => dataset.id),
+              path: datasets[0]?.path,
+            },
           }));
           setNotice(translate('status.selectionSent'));
           setSendPanel(null);
         } catch (failure) {
           setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, sending: false, error: failure }));
         }
-      }, [absolutePath, buildSelection, dirtyCount, rangeLabelOf, sendPanel, sheet]);
+      }, [absolutePath, buildSelection, dirtyCount, sendPanel, sheet]);
 
       const validateValue = useCallback((cell, value) => {
         const kind = kindOf(cell);
@@ -1018,6 +1117,7 @@ window.__ModuleLoader__.load({
         if (event.key === 'Escape') {
           setSelected(null);
           setRange(null);
+          setExtraRanges([]);
           return;
         }
         const rowDelta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
@@ -1039,7 +1139,11 @@ window.__ModuleLoader__.load({
 
       const columnHeaders = [];
       const gridRows = [];
-      const activeBounds = rangeBoundsOf(range, sheet);
+      const currentRanges = range ? [range, ...extraRanges] : extraRanges;
+      const rangeBoundsList = currentRanges.map(item => rangeBoundsOf(item, sheet)).filter(Boolean);
+      const inAnyRange = (row, column) => rangeBoundsList.some(bounds => (
+        row >= bounds.top && row <= bounds.bottom && column >= bounds.left && column <= bounds.right
+      ));
       if (sheet) {
         columnHeaders.push(h('th', {
           key: 'corner',
@@ -1048,11 +1152,11 @@ window.__ModuleLoader__.load({
           onMouseDown: event => { event.preventDefault(); selectAll(); },
         }, ''));
         for (let column = 0; column < sheet.colCount; column += 1) {
-          const active = activeBounds && column >= activeBounds.left && column <= activeBounds.right;
+          const active = rangeBoundsList.some(bounds => column >= bounds.left && column <= bounds.right);
           columnHeaders.push(h('th', {
             key: `c${column}`,
             style: active ? { ...styles.column, ...styles.headerSelected, width: sheet.widths[column] ? Math.min(260, Math.max(64, sheet.widths[column] * 7 + 20)) : 110 } : { ...styles.column, width: sheet.widths[column] ? Math.min(260, Math.max(64, sheet.widths[column] * 7 + 20)) : 110 },
-            onMouseDown: event => { event.preventDefault(); selectColumn(column, event.shiftKey); },
+            onMouseDown: event => { event.preventDefault(); selectColumn(column, event.shiftKey, event.ctrlKey || event.metaKey); },
           }, columnName(column)));
         }
         const mergeMap = new Map();
@@ -1066,11 +1170,11 @@ window.__ModuleLoader__.load({
           }
         }
         for (let row = 0; row < sheet.rowCount; row += 1) {
-          const rowActive = activeBounds && row >= activeBounds.top && row <= activeBounds.bottom;
+          const rowActive = rangeBoundsList.some(bounds => row >= bounds.top && row <= bounds.bottom);
           const cells = [h('th', {
             key: `r${row}`,
             style: rowActive ? { ...styles.rowNumber, ...styles.headerSelected } : styles.rowNumber,
-            onMouseDown: event => { event.preventDefault(); selectRow(row, event.shiftKey); },
+            onMouseDown: event => { event.preventDefault(); selectRow(row, event.shiftKey, event.ctrlKey || event.metaKey); },
           }, String(row + 1))];
           for (let column = 0; column < sheet.colCount; column += 1) {
             if (covered.has(`${row}:${column}`)) continue;
@@ -1091,10 +1195,7 @@ window.__ModuleLoader__.load({
               if (cell.style.align) cellStyle.textAlign = cell.style.align;
             }
             if (edit) cellStyle.background = 'rgba(201,138,0,0.18)';
-            if (activeBounds && row >= activeBounds.top && row <= activeBounds.bottom
-              && column >= activeBounds.left && column <= activeBounds.right) {
-              Object.assign(cellStyle, styles.cellInRange);
-            }
+            if (inAnyRange(row, column)) Object.assign(cellStyle, styles.cellInRange);
             if (selectedHere) Object.assign(cellStyle, styles.cellSelected);
             const title = cell && !canEdit(cell) ? reasonText(cell.reason) : '';
             cells.push(h('td', {
@@ -1105,7 +1206,7 @@ window.__ModuleLoader__.load({
               onMouseDown: event => {
                 if (event.target && event.target.tagName === 'INPUT') return;
                 event.preventDefault();
-                beginRange(row, column, event.shiftKey);
+                beginRange(row, column, event.shiftKey, event.ctrlKey || event.metaKey);
               },
               onMouseEnter: () => { if (dragging) extendRange(row, column); },
               onDoubleClick: () => { if (cell) beginEdit(row, column); },
@@ -1138,7 +1239,7 @@ window.__ModuleLoader__.load({
             h('div', { style: styles.state },
               outside ? `${translate('status.outsideWorkspace')} · ` : '',
               busy ? translate('status.reading') : (dirtyCount > 0 ? translate('status.unsaved', { count: dirtyCount }) : translate('status.noChanges')),
-              range ? ` · ${rangeLabelOf(activeBounds)}` : '')),
+              range ? ` · ${selectionLabel()}` : '')),
           h('div', { style: styles.actions },
             h('div', { style: styles.segmented },
               h('button', {
@@ -1153,22 +1254,31 @@ window.__ModuleLoader__.load({
               }, translate('mode.unrestricted'))),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void load(); } }, translate('action.refresh')),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void chooseSaveAs(); } }, translate('action.saveAs')),
-            h('button', { type: 'button', style: styles.button, disabled: busy || !range, onClick: () => { void openSendPanel(); } }, translate('action.sendSelection')),
+            h('button', { type: 'button', style: styles.button, disabled: busy || currentRanges.length === 0, onClick: () => { void openSendPanel(); } }, translate('action.sendSelection')),
             h('button', { type: 'button', style: styles.button, disabled: busy, onClick: () => { void openInDataConsole(); } }, translate('action.openDataConsole')),
             h('button', { type: 'button', style: styles.primary, disabled: busy || dirtyCount === 0, onClick: () => { void save(); } }, translate('action.save')))),
         error ? h('div', { style: styles.error }, localizedError(error)) : null,
         notice ? h('div', { style: styles.notice }, notice) : null,
         sendPanel ? h('div', { style: styles.sendPanel },
           h('div', { style: styles.sendTitle }, translate('send.title')),
-          h('div', { style: styles.sendHint }, rangeLabelOf(activeBounds)),
-          h('label', { style: styles.sendRow },
-            h('input', {
-              type: 'checkbox',
-              checked: sendPanel.header,
-              disabled: sendPanel.loading || sendPanel.sending,
-              onChange: event => setSendPanel(currentPanel => (currentPanel === null ? currentPanel : { ...currentPanel, header: event.target.checked })),
-            }),
-            translate('send.header')),
+          h('div', { style: styles.sendHint }, selectionLabel()),
+          h('div', { style: styles.sendHint }, translate('send.header')),
+          currentRanges.map((item, index) => {
+            const bounds = rangeBoundsOf(item, sheet);
+            return h('label', { key: `header-${index}`, style: styles.sendRow },
+              h('input', {
+                type: 'checkbox',
+                checked: sendPanel.headers[index] === true,
+                disabled: sendPanel.loading || sendPanel.sending,
+                onChange: event => setSendPanel(currentPanel => {
+                  if (currentPanel === null) return currentPanel;
+                  const headers = [...(currentPanel.headers ?? [])];
+                  headers[index] = event.target.checked;
+                  return { ...currentPanel, headers };
+                }),
+              }),
+              `${rangeLabelOf(bounds)} · ${translate('send.header')}`);
+          }),
           h('label', { style: styles.sendRow }, translate('send.mode'),
             h('select', {
               style: styles.saveAsInput,
@@ -1190,6 +1300,26 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.actions },
             h('button', { type: 'button', style: styles.button, disabled: sendPanel.sending, onClick: () => setSendPanel(null) }, translate('action.cancel')),
             h('button', { type: 'button', style: styles.primary, disabled: sendPanel.loading || sendPanel.sending, onClick: () => { void sendSelection(); } }, translate('send.send')))) : null,
+        currentRanges.length > 0 ? h('div', { style: styles.chips },
+          currentRanges.map((item, index) => {
+            const bounds = rangeBoundsOf(item, sheet);
+            if (!bounds) return null;
+            return h('button', {
+              key: `range-${index}`,
+              type: 'button',
+              style: index === 0 ? styles.chipActive : styles.chip,
+              title: translate('selection.activate'),
+              onClick: () => activateRange(index),
+            },
+            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, rangeLabelOf(bounds)),
+            h('span', {
+              role: 'button',
+              title: translate('selection.remove'),
+              style: styles.chipRemove,
+              onClick: event => { event.stopPropagation(); removeRange(index); },
+            }, '×'));
+          }),
+          h('button', { type: 'button', style: styles.button, onClick: clearRanges }, translate('selection.clear'))) : null,
         saveAs ? h('div', { style: styles.saveAs },
           h('div', { style: styles.saveAsHint }, translate('saveAs.hint')),
           h('div', { style: styles.saveAsRow },
@@ -1231,6 +1361,7 @@ window.__ModuleLoader__.load({
               setSheetIndex(index);
               setSelected(null);
               setRange(null);
+              setExtraRanges([]);
               setEditing(null);
               setSendPanel(null);
               setFormulaValue('');

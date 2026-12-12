@@ -1,8 +1,8 @@
 # dsh-excel-limited-editor
 
 A cell-value editor for `.xlsx` workbooks in the DeepSeek Harness right Sidebar.
-It edits existing cells without rebuilding the workbook, and can send a selected
-range to `dsh-data-console` for analysis.
+It edits existing cells without rebuilding the workbook, and can send one or
+more selected blocks to `dsh-data-console` for analysis.
 
 [中文说明](#中文)
 
@@ -41,9 +41,14 @@ ranges.
 - Save As writes the current edits to a new `.xlsx` and leaves the original
   unchanged. It uses the Windows native save dialog when available, otherwise
   an inline path field.
-- Continuous range selection by dragging, Shift-clicking, or clicking a
-  row/column header. The range can be sent to Data Console with an optional
-  first-row header, including unsaved edits and computed formula values.
+- Non-contiguous selection: drag a range, then hold **Ctrl** (or **Cmd**) while
+  dragging another range or clicking a row/column header. Each block is a chip
+  that can be activated or removed. Each block has its own first-row header
+  switch. In separate mode every block becomes its own Data Console dataset; in
+  append mode the blocks are concatenated in selection order after the column
+  check, including unsaved edits and computed formula values.
+- Selection source metadata records the exact A1 range and header flag, so Data
+  Console can refresh a selection or worktable from the workbook later.
 - When `dsh-data-console` is installed, a saved workbook can also be opened
   there with one click. The handoff is local and authenticated.
 - Formula warning banner: Data Console reads cached formula results, so
@@ -51,10 +56,11 @@ ranges.
 
 ### Install
 
-Published package:
+Package (0.5.0 is prepared in this checkout and not yet published; use the
+local folder/tarball until it is on npm):
 
 ```sh
-dsh plugin --profile <profile> add dsh-excel-limited-editor@0.1.0
+dsh plugin --profile <profile> add dsh-excel-limited-editor@0.5.0
 ```
 
 From this folder:
@@ -75,9 +81,10 @@ change needs a window refresh.
 3. Click **保存** or press **Ctrl+S**. The diff lists the saved cells.
 4. Use **受限 / Restricted** for the default mode; switch to **无限制 /
    Unlimited** when formulas, dates, booleans, errors or rich text need editing.
-5. To send a range, drag a continuous range or click a row/column header, then
-   click **发送选区到数据台**. Choose first-row headers and separate/append mode
-   in the panel. Sending copies values and does not modify the workbook.
+5. To send a selection, drag one range, then hold **Ctrl**/**Cmd** and drag
+   additional ranges or click row/column headers. Click **发送选区到数据台**;
+   each block has its own first-row header switch. Choose separate or append
+   mode. Sending copies values and does not modify the workbook.
 6. To open the saved workbook in Data Console, click **在数据台打开**. If the
    plugin is not installed, the panel reports that instead of failing silently.
 
@@ -101,7 +108,10 @@ change needs a window refresh.
   Functions without a cached result and without evaluator support show their
   formula text.
 - Data Console append requires identical column names and order; mismatches are
-  reported instead of being silently merged.
+  reported. Use the Data Console worktable manager to map columns when the
+  names differ.
+- Refreshing a selection in Data Console needs the A1 range/header metadata
+  written by 0.5.0; selections sent by older versions can be re-sent.
 - Save As writes a copy; the editor stays on the original workbook.
 
 ### Privacy
@@ -146,16 +156,17 @@ MIT
 - 公式单元格有缓存值时显示缓存结果；没有缓存值时，显示层会计算常见四则运算、同表/跨表引用、`SUM`、`AVERAGE`、`MIN`、`MAX`、`ROUND`、`IF`、`COUNTA`、`DATE`。选中公式单元格时公式栏显示公式原文；不支持的函数回退显示公式文本。
 - 保存带内容哈希版本守卫和原子写回。普通保存只重写目标 worksheet XML，共享字符串、样式、合并、图表等其他部件保持不变；编辑公式时还会在 `xl/workbook.xml` 设置 `fullCalcOnLoad`，让 Excel 打开时重算。
 - 另存为会把当前修改写到新的 `.xlsx`，原文件不变。Windows 上使用原生保存对话框，不可用时使用路径输入。
-- 支持连续区域选择（拖拽、Shift 点选、行/列头）；可发送到数据台，支持首行作为列名、未保存修改和公式显示值。
+- 支持不连续多段选择：先拖选一段，再按住 **Ctrl**（或 **Cmd**）拖选其他区域或点击行/列头。每个区域显示为可切换/移除的块，每块可独立决定是否使用首行作为列名。独立数据集模式下每块成为独立数据集；追加模式下按选区顺序在列检查后纵向拼接，包含未保存修改和公式显示值。
+- 选区来源元数据会记录精确的 A1 范围和表头标记，数据台之后可以从工作簿刷新选区或工作集。
 - 安装 `dsh-data-console` 后，已保存的工作簿可以一键在数据台打开；交接走本机认证路由。
 - 工作簿含公式时显示重算提示：数据台读取缓存值，修改输入后请先在 Excel 重算并保存。
 
 ### 安装
 
-发布包：
+包（0.5.0 已在本目录准备，尚未发布；发布前请用本地目录或 tarball 安装）：
 
 ```sh
-dsh plugin --profile <profile> add dsh-excel-limited-editor@0.1.0
+dsh plugin --profile <profile> add dsh-excel-limited-editor@0.5.0
 ```
 
 从本地目录安装：
@@ -172,7 +183,7 @@ dsh plugin --profile <profile> add ./dsh-excel-limited-editor
 2. 单击单元格选中；双击或按 **Enter** 编辑；**Esc** 取消，**Enter** 提交。公式栏也可以编辑当前单元格。
 3. 点击 **保存** 或按 **Ctrl+S**；diff 会列出保存的单元格。
 4. 默认使用 **受限**；需要编辑公式、日期、布尔值、错误值或富文本时切换到 **无限制**。
-5. 拖选连续区域或点击行/列头，然后点击 **发送选区到数据台**。在面板中选择是否使用首行作为列名、独立数据集或追加模式。发送只复制，不修改原工作簿。
+5. 拖选一段区域，再按住 **Ctrl**/**Cmd** 拖选其他区域或点击行/列头；然后点击 **发送选区到数据台**。每块可独立选择是否使用首行作为列名，并选择独立数据集或追加模式。发送只复制，不修改原工作簿。
 6. 保存后点击 **在数据台打开**；如果未安装数据台插件，会明确提示，而不是静默失败。
 
 ### 环境要求
@@ -190,7 +201,8 @@ dsh plugin --profile <profile> add ./dsh-excel-limited-editor
 - 共享/数组公式和保护工作表在两种模式下都只读。
 - 无限制模式下富文本会压平成纯文本。
 - 公式显示是小范围求值器，不是完整 Excel 计算引擎；没有缓存且求值器不支持的函数会显示公式文本。
-- 数据台追加要求列名和顺序完全一致；不一致会明确报错，不会静默合并。
+- 数据台追加要求列名和顺序完全一致；不一致会明确报错。列名不同时可在数据台的工作集管理里做列映射。
+- 数据台刷新选区需要 0.5.0 写入的 A1 范围/表头元数据；旧版本发送的选区可重新发送一次。
 - 另存为只写副本，编辑器仍停留在原工作簿。
 
 ### 隐私

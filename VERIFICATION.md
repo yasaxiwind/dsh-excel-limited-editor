@@ -1,3 +1,45 @@
+# Verification — 0.5.0
+
+Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-12.
+
+## Release 0.5.0 (prepared, not published)
+
+- Version: `0.5.0`
+- Status: local release preparation only; **not published to npm and no GitHub
+  tag/release was created**.
+- Scope: non-contiguous Ctrl/Cmd selection, per-block header choice, block
+  metadata (`a1`, `header`, `rowCount`) for Data Console refresh.
+
+### Automated
+
+| Check | Command | Result |
+|---|---|---|
+| Python sidecar suite | `python -m pytest tests -p no:cacheprovider -q` | 30 passed |
+| Host route/unit tests | `node --test tests/host/*.test.mjs` | 10 passed |
+| Package verification | `node scripts/verify-package.mjs` | ok — 15 packed files, version 0.5.0 |
+| Data Console route smoke | `node test/routes-smoke.mjs` (Data Console 1.2.0) | 24 assertions passed |
+
+### Manual, real Web GUI
+
+- Opened `excel-demo.xlsx`, selected B3:D5 by dragging, then Ctrl-dragged B7:B8;
+  both blocks appeared as chips with independent labels.
+- Removed one chip and cleared the rest; send button disabled when no block
+  remained.
+- Sent two blocks in `separate` mode; Data Console created two datasets with the
+  expected row/column counts.
+- Sent blocks in `append` mode with matching columns; Data Console created one
+  worktable with both sources and per-source row counts.
+
+### Tarball
+
+- File: `dsh-excel-limited-editor-0.5.0.tgz`
+- 15 packed files; no tests, caches, tokens or tarballs.
+- The final SHA-256 and size are recorded in the external `release/CHECKSUMS.txt`
+  and release notes, not inside the tarball itself (updating a hash inside the
+  package would change the tarball).
+
+---
+
 # Verification — 0.1.0
 
 Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-11.
