@@ -90,7 +90,7 @@ change needs a window refresh.
 
 ### Requirements
 
-- DSH `>= 0.2.2-rc.5` with the Web GUI.
+- DSH `^0.3.0-rc.2` with the Web GUI.
 - Python 3.9+ available as `python`/`python3`, or set
   `DSH_EXCEL_EDITOR_PYTHON`. The sidecar uses only the Python standard library.
 - Optional: `dsh-data-console` for the analysis handoff.
@@ -188,7 +188,7 @@ dsh plugin --profile <profile> add ./dsh-excel-limited-editor
 
 ### 环境要求
 
-- DSH `>= 0.2.2-rc.5`，使用 Web GUI。
+- DSH `^0.3.0-rc.2`，使用 Web GUI。
 - Python 3.9+（`python`/`python3`，或设置 `DSH_EXCEL_EDITOR_PYTHON`）。sidecar 只使用 Python 标准库。
 - 可选：`dsh-data-console`，用于数据分析交接。
 

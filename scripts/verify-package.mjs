@@ -129,6 +129,7 @@ const ALLOWED = new Set([
   'locale/en.json',
   'locale/zh.json',
   'docs/DETAIL.md',
+  'docs/DSH-0.3-COMPATIBILITY.md',
   'market/index.json',
 ]);
 

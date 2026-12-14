@@ -1,6 +1,45 @@
 # Verification — 0.5.0
 
-Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-12.
+Host: DSH `0.3.0-rc.2` (Web GUI, Windows). Date: 2026-12-14.
+
+## DSH 0.3.0-rc.2 compatibility
+
+The first run on 0.3.0-rc.2 loaded the editor UI but every API call failed with
+`ctx.connection.requestRejection is not a function`. That method was removed by
+the 0.2.2-rc.2 route-admission migration:
+
+- removed the manual `ctx.connection.requestRejection` call and the obsolete
+  `connection` injection;
+- the `/excel-edit/api` prefix is now registered with
+  `auth: 'required'`, so the WebServer verifies the browser session before the
+  handler runs;
+- the declared compatibility floor is now `^0.3.0-rc.2`.
+
+Checked the applicable upgrade guides from `v0.2.2-rc.5` through
+`v0.3.0-rc.2`: route admission/Peer changes, client module metadata, React 19,
+and the standard Slot hooks. The client renders under React 19 and the editor
+continues to register its `.xlsx` document preview and Sidebar tab.
+
+### Automated after the compatibility fix
+
+| Check | Command | Result |
+|---|---|---|
+| Python sidecar suite | `python -m pytest tests -p no:cacheprovider -q` | 30 passed |
+| Host route/unit tests | `node --test tests/host/*.test.mjs` | 12 passed |
+| Package verification | `node scripts/verify-package.mjs` | ok — 16 packed files, version 0.5.0 |
+
+### Manual on DSH 0.3.0-rc.2
+
+- Opened `excel-demo.xlsx`; the grid rendered and the formula warning appeared
+  with no route error.
+- Edited B3 from 15 to 16 and used **保存**; the save succeeded, the formula
+  display recalculated, and the saved diff showed the change. Changed B3 back to
+  15 and saved again; the display returned to the original values.
+- Selected B3:D4, then Ctrl-selected A7:B8; both blocks appeared as chips and
+  the status showed `2 个区域`.
+- Opened the send panel; mode, per-block header switches and the current default
+  were present. The Data Console handoff itself was not re-verified in this
+  compatibility pass.
 
 ## Release 0.5.0 (prepared, not published)
 
@@ -15,8 +54,8 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-12.
 | Check | Command | Result |
 |---|---|---|
 | Python sidecar suite | `python -m pytest tests -p no:cacheprovider -q` | 30 passed |
-| Host route/unit tests | `node --test tests/host/*.test.mjs` | 10 passed |
-| Package verification | `node scripts/verify-package.mjs` | ok — 15 packed files, version 0.5.0 |
+| Host route/unit tests | `node --test tests/host/*.test.mjs` | 12 passed |
+| Package verification | `node scripts/verify-package.mjs` | ok — 16 packed files, version 0.5.0 |
 | Data Console route smoke | `node test/routes-smoke.mjs` (Data Console 1.2.0) | 24 assertions passed |
 
 ### Manual, real Web GUI
@@ -33,7 +72,8 @@ Host: DSH `0.2.2-rc.5` (Web GUI, Windows). Date: 2026-12-12.
 ### Tarball
 
 - File: `dsh-excel-limited-editor-0.5.0.tgz`
-- 15 packed files; no tests, caches, tokens or tarballs.
+- 16 packed files (including `docs/DSH-0.3-COMPATIBILITY.md`); no tests,
+  caches, tokens or tarballs.
 - The final SHA-256 and size are recorded in the external `release/CHECKSUMS.txt`
   and release notes, not inside the tarball itself (updating a hash inside the
   package would change the tarball).

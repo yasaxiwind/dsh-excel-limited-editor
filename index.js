@@ -7,7 +7,7 @@
  *   POST /excel-edit/api/save-as { sessionId, path, expectedVersion, targetPath, edits }
  *   POST /excel-edit/api/pick-save-path { sessionId, path, suggestedName }
  *
- * Both actions are admitted by the Host's own Connection service (Host/Origin
+ * Both actions are admitted by the Host's WebServer route policy (Host/Origin
  * fence + browser session cookie). A relative path resolves inside the Session
  * workspace only; an absolute path is the document the Sidebar opened outside
  * it. Cell mutation is delegated to the surgical xlsx sidecar; this module owns
@@ -24,8 +24,8 @@ import { fileURLToPath } from 'node:url';
 /** Plugin identity for cordis rows. */
 export const name = 'dsh-excel-limited-editor';
 
-/** Routes, sessions for the workspace root, and the shared request admission. */
-export const inject = ['webServer', 'sessions', 'connection', 'workingDirectory'];
+/** Routes, sessions for the workspace root, and its working directory. */
+export const inject = ['webServer', 'sessions', 'workingDirectory'];
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PYTHON_SCRIPT = path.join(HERE, 'lib', 'xlsx_cells.py');
@@ -509,12 +509,6 @@ function createHandler(ctx) {
   return async (req, res) => {
     try {
       const pathname = new URL(req.url ?? '/', 'http://dsh.internal').pathname;
-      const rejection = ctx.connection.requestRejection(req);
-      if (rejection !== undefined) {
-        res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(rejection === 401 ? 'unauthorized' : 'forbidden');
-        return;
-      }
       if (req.method !== 'POST') {
         res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' });
         res.end();
@@ -551,7 +545,12 @@ function createHandler(ctx) {
  */
 export function apply(ctx) {
   ctx.effect(
-    () => ctx.webServer.register({ kind: 'prefix', path: API_PREFIX, handler: createHandler(ctx) }),
+    () => ctx.webServer.register({
+      kind: 'prefix',
+      path: API_PREFIX,
+      auth: 'required',
+      handler: createHandler(ctx),
+    }),
     'excel-limited-editor: api routes',
   );
 }

@@ -24,6 +24,10 @@ All notable changes to this project are recorded here. Versions follow semver.
 
 ### Compatibility
 
+- **DSH 0.3.0-rc.2**: the Host no longer calls the removed
+  `ctx.connection.requestRejection`; the API prefix is registered as an
+  authenticated WebServer route (`auth: 'required'`). The declared floor is
+  now `^0.3.0-rc.2`.
 - A single block still works with the previous single-range payload shape in
   Data Console; the editor now sends the block form so multi-range sends use the
   same code path.
