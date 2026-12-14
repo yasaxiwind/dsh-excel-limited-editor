@@ -58,10 +58,12 @@ From `v0.2.2-rc.5` to `v0.3.0-rc.2`:
   display refreshed.
 - B3:D4 plus Ctrl-selected A7:B8 appeared as two chips.
 - Send panel opened with per-block header switches and the current mode.
+- Sent a real B2:D5 selection end to end. Data Console created a 3-row ×
+  3-column dataset with the expected values; the send-complete notice appeared
+  and the dataset opened in the Data Console panel.
 - Automated: 30 Python tests, 12 Host tests, package verification passed.
 
 ## Remaining risk
 
-The companion `dsh-data-console` was not part of this compatibility pass; the
-Excel send panel was opened but the Data Console handoff was not sent and
-re-verified on 0.3.0-rc.2.
+The companion `dsh-data-console` 1.2.0 also worked for this handoff on
+0.3.0-rc.2. A full Data Console feature audit was outside this pass.

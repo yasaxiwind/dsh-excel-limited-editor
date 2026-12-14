@@ -37,9 +37,10 @@ continues to register its `.xlsx` document preview and Sidebar tab.
   15 and saved again; the display returned to the original values.
 - Selected B3:D4, then Ctrl-selected A7:B8; both blocks appeared as chips and
   the status showed `2 个区域`.
-- Opened the send panel; mode, per-block header switches and the current default
-  were present. The Data Console handoff itself was not re-verified in this
-  compatibility pass.
+- Opened the send panel, kept first-row headers and `separate`, then sent B2:D5.
+  The send-complete notice appeared; Data Console opened a 3-row × 3-column
+  dataset named from the selection, with the expected numeric columns and
+  values. The handoff works end to end on 0.3.0-rc.2.
 
 ## Release 0.5.0 (prepared, not published)
 
